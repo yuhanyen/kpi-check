@@ -1,0 +1,123 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { DeleteLeaveButton } from "@/components/delete-leave-button";
+import { LeaveForm } from "@/components/leave-form";
+import { UserStatus } from "@/generated/prisma/enums";
+import { requireRole } from "@/lib/auth/guard";
+import { ROLES, Role } from "@/lib/auth/roles";
+import { prisma } from "@/lib/db";
+import { formatLeaveRange, listLeaves } from "@/lib/leaves";
+import { formatTaipeiDateTime } from "@/lib/time";
+import { setUserStatusAction, updateUserAction } from "../actions";
+import { adminCreateLeaveAction, adminDeleteLeaveAction, adminUpdateLeaveAction } from "../leave-actions";
+import { StatusForm } from "../status-form";
+import { UserForm } from "../user-form";
+
+export const metadata: Metadata = {
+  title: "編輯人員｜每日工作成果填報系統",
+};
+
+async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["params"] }) {
+  await requireRole(Role.admin);
+
+  const { id } = await params;
+  const userId = Number(id);
+  if (!Number.isInteger(userId) || userId <= 0) notFound();
+
+  const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: true } });
+  if (!user) notFound();
+
+  const isActive = user.status === UserStatus.active;
+  const nextStatus = isActive ? UserStatus.disabled : UserStatus.active;
+
+  return (
+    <>
+      <h1 className="text-2xl font-semibold">編輯人員</h1>
+      <p className="mt-2 text-sm text-zinc-500">
+        狀態：{isActive ? "啟用" : "停用"}｜啟用日：{formatTaipeiDateTime(user.activatedAt)}
+      </p>
+
+      <UserForm
+        mode="edit"
+        action={updateUserAction.bind(null, user.id)}
+        initial={{
+          name: user.name,
+          email: user.email,
+          unit: user.unit,
+          title: user.title,
+          roles: ROLES.filter((role) => user.roles.some((r) => r.role === role)),
+        }}
+      />
+
+      {user.roles.some((r) => r.role === Role.staff) && <LeaveSection userId={user.id} />}
+
+      <div className="mt-10 max-w-xl border-t border-zinc-200 pt-6 dark:border-zinc-800">
+        <h2 className="text-lg font-semibold">{isActive ? "停用人員" : "重新啟用"}</h2>
+        <p className="mt-1 mb-4 text-sm text-zinc-600 dark:text-zinc-400">
+          {isActive
+            ? "停用後無法登入、不再收到系統信件，也不列入填報率；歷史填報會保留。"
+            : "重新啟用後，自今天起恢復登入、填報與收信。"}
+        </p>
+        <StatusForm isActive={isActive} action={setUserStatusAction.bind(null, user.id, nextStatus)} />
+      </div>
+    </>
+  );
+}
+
+/** 代為設定請假（T2-2）。管理者可修改已開始或已過去的請假。 */
+async function LeaveSection({ userId }: { userId: number }) {
+  const leaves = await listLeaves(userId);
+  return (
+    <div className="mt-10 max-w-3xl border-t border-zinc-200 pt-6 dark:border-zinc-800">
+      <h2 className="text-lg font-semibold">請假</h2>
+      <p className="mt-1 mb-4 text-sm text-zinc-600 dark:text-zinc-400">
+        請假期間的工作日不寄催填信、不計入應填日。管理者可代為新增，並可修改或刪除任何請假（包含已開始或已過去的）。
+      </p>
+
+      {leaves.length === 0 ? (
+        <p className="text-zinc-500">目前沒有請假紀錄。</p>
+      ) : (
+        <ul className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+          {leaves.map((leave) => (
+            <li key={leave.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+              <div>
+                <p className="mb-2 text-sm text-zinc-500">
+                  {formatLeaveRange(leave)}
+                  {leave.createdById === userId ? "（本人設定）" : "（管理者設定）"}
+                </p>
+                <LeaveForm
+                  id={`leave-${leave.id}`}
+                  compact
+                  action={adminUpdateLeaveAction.bind(null, leave.id)}
+                  initial={{ startDate: leave.startDate, endDate: leave.endDate }}
+                  submitLabel="儲存"
+                />
+              </div>
+              <DeleteLeaveButton
+                leaveId={leave.id}
+                label={`刪除 ${formatLeaveRange(leave)} 的請假`}
+                action={adminDeleteLeaveAction}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h3 className="mt-6 mb-3 font-semibold">新增請假</h3>
+      <div className="max-w-xl">
+        <LeaveForm id="leave-new" action={adminCreateLeaveAction.bind(null, userId)} submitLabel="新增請假" />
+      </div>
+    </div>
+  );
+}
+
+export default function EditUserPage({ params }: PageProps<"/admin/users/[id]">) {
+  return (
+    <section>
+      <Suspense fallback={<p className="text-zinc-500">讀取中…</p>}>
+        <EditUser params={params} />
+      </Suspense>
+    </section>
+  );
+}

@@ -1,0 +1,61 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { requireRole } from "@/lib/auth/guard";
+import { Role } from "@/lib/auth/roles";
+import {
+  addListItem,
+  cleanSettingsInput,
+  removeListItem,
+  updateSettings,
+  type AppSettings,
+  type ListKind,
+  type SettingsErrors,
+} from "@/lib/settings";
+
+export type SettingsFormState = {
+  errors?: SettingsErrors;
+  message?: string;
+  saved?: boolean;
+  values?: AppSettings;
+};
+
+/** 寄信時間與分數顯示（AC-13.2） */
+export async function updateSettingsAction(_prev: SettingsFormState, formData: FormData): Promise<SettingsFormState> {
+  const actor = await requireRole(Role.admin);
+
+  const input = cleanSettingsInput(Object.fromEntries(formData));
+  const result = await updateSettings(actor.id, input);
+  if (!result.ok) return { errors: result.errors, message: "有欄位格式不正確，尚未儲存", values: input };
+  refresh();
+  return { saved: true, message: result.changed ? "已儲存" : "沒有變更", values: input };
+}
+
+function isListKind(value: unknown): value is ListKind {
+  return value === "unit" || value === "vague_term";
+}
+
+export type ListFormState = { error?: string; label?: string; added?: string };
+
+/** 新增單位或空泛用語（AC-13.4） */
+export async function addListItemAction(kind: ListKind, _prev: ListFormState, formData: FormData): Promise<ListFormState> {
+  const actor = await requireRole(Role.admin);
+  if (!isListKind(kind)) return { error: "清單類型不正確" };
+
+  const raw = formData.get("label");
+  const label = typeof raw === "string" ? raw : "";
+  const result = await addListItem(kind, actor.id, label);
+  if (!result.ok) return { error: result.error, label };
+  refresh();
+  return { added: label.trim() };
+}
+
+/** 刪除單位或空泛用語（軟刪除，AC-13.4） */
+export async function removeListItemAction(kind: ListKind, formData: FormData): Promise<void> {
+  const actor = await requireRole(Role.admin);
+  if (!isListKind(kind)) return;
+
+  const id = Number(formData.get("id"));
+  if (Number.isInteger(id) && id > 0) await removeListItem(kind, actor.id, id);
+  refresh();
+}

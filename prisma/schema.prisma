@@ -1,0 +1,195 @@
+// 資料模型：見 plan.md 第 3 節。
+// 修改後執行 npm run db:migrate（會一併重新產生 Prisma Client）。
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ───────────── 人員與登入（FR-1、FR-2） ─────────────
+
+enum Role {
+  staff
+  manager
+  admin
+}
+
+enum UserStatus {
+  active
+  disabled
+}
+
+enum TokenPurpose {
+  login
+  fill
+  action
+}
+
+/// 人員。email 一律存小寫，確保不分大小寫唯一（AC-2.3）。
+model User {
+  id          Int         @id @default(autoincrement())
+  name        String
+  email       String      @unique
+  unit        String      @default("")
+  title       String      @default("")
+  status      UserStatus  @default(active)
+  /// 最近一次啟用的時間；應填日從這天起算（AC-2.5）
+  activatedAt DateTime
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  roles       UserRole[]
+  sessions    Session[]
+  tokens      AuthToken[]
+  leaves      Leave[]
+  auditLogs   AuditLog[]
+
+  @@map("users")
+}
+
+/// 角色，可複選。
+model UserRole {
+  userId Int
+  role   Role
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, role])
+  @@map("user_roles")
+}
+
+/// 登入狀態。cookie 存原始 token，資料庫只存雜湊值。
+model Session {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+/// 信件連結用的一次性或限定用途憑證（登入、免登入填報、信件動作）。
+model AuthToken {
+  id        Int          @id @default(autoincrement())
+  userId    Int
+  purpose   TokenPurpose
+  tokenHash String       @unique
+  /// 限定用途的目標（JSON），例如填報日期或成果＋動作
+  target    String?
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("tokens")
+}
+
+// ───────────── 行事曆與請假（FR-3） ─────────────
+
+enum CalendarDayType {
+  /// 放假：平日不上班（如國定假日）
+  holiday
+  /// 補班：週末上班
+  workday
+}
+
+/// 行事曆例外。沒有例外的日子依預設：週一至週五為工作日。
+model CalendarException {
+  /// 台灣日期 YYYY-MM-DD
+  date      String          @id
+  type      CalendarDayType
+  /// 說明，例如「國慶日」
+  note      String          @default("")
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@map("calendar_exceptions")
+}
+
+/// 請假區間（含開始日與結束日），日期為台灣日期 YYYY-MM-DD。
+model Leave {
+  id          Int      @id @default(autoincrement())
+  userId      Int
+  startDate   String
+  endDate     String
+  /// 設定者：本人或系統管理者（AC-3.5 判斷能否自行取消）
+  createdById Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startDate])
+  @@map("leaves")
+}
+
+// ───────────── 系統設定與稽核（FR-13） ─────────────
+
+/// 系統設定（key/value）。沒有存的項目使用程式中的預設值（lib/settings.ts）。
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}
+
+/// 量化單位清單。刪除為軟刪除；成果存的是單位文字，刪除後歷史資料照常顯示（AC-13.4）。
+model Unit {
+  id        Int       @id @default(autoincrement())
+  label     String
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  @@map("units")
+}
+
+/// 空泛用語清單（填報提示用）。刪除為軟刪除。
+model VagueTerm {
+  id        Int       @id @default(autoincrement())
+  label     String
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+
+  @@map("vague_terms")
+}
+
+/// 稽核紀錄：管理者對人員、行事曆、系統設定的每次變更（AC-13.6）。
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  /// 操作者；null 表示系統指令（例如 create-admin）
+  actorId     Int?
+  /// user / leave / calendar / setting / unit / vague_term
+  entity      String
+  entityId    String
+  /// 變更當下的對象名稱，例如「王小美（mei@example.com）」
+  targetLabel String
+  /// create / update / delete / disable / enable
+  action      String
+  /// 變更前後的欄位值（JSON）
+  before      String?
+  after       String?
+  createdAt   DateTime @default(now())
+  actor       User?    @relation(fields: [actorId], references: [id])
+
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ───────────── 開發用 ─────────────
+
+/// 開發信箱：MAIL_MODE=dev 時，系統寄出的信寫入這裡，不寄到真實信箱。
+model DevMail {
+  id        Int      @id @default(autoincrement())
+  to        String
+  subject   String
+  html      String
+  createdAt DateTime @default(now())
+
+  @@map("dev_mails")
+}
