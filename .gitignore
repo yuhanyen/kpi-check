@@ -53,3 +53,6 @@ firebase-debug.log
 firestore-debug.log
 ui-debug.log
 .firebase/
+
+# Firebase 服務帳戶金鑰（等同資料庫完整權限，不可加入版本控制）
+*firebase-adminsdk*.json
