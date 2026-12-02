@@ -46,6 +46,12 @@ model User {
   tokens      AuthToken[]
   leaves      Leave[]
   auditLogs   AuditLog[]
+  dayStatuses DayStatus[]
+  entries     Entry[]
+  reactions   Reaction[]
+  scoreEdits  ScoreHistory[]
+  entryReads  EntryRead[]
+  notifications Notification[]
 
   @@map("users")
 }
@@ -179,6 +185,262 @@ model AuditLog {
 
   @@index([createdAt])
   @@map("audit_logs")
+}
+
+// ───────────── 每日填報（FR-4） ─────────────
+
+enum DayStatusType {
+  /// 今日以例行事務為主
+  routine
+  /// 外出／出差
+  out
+}
+
+/// 快速狀態（例行事務、外出出差）。選了就視為當天已填報（AC-4.5）。請假寫在 leaves。
+model DayStatus {
+  userId    Int
+  /// 台灣日期 YYYY-MM-DD
+  workDate  String
+  status    DayStatusType
+  createdAt DateTime
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, workDate])
+  @@map("day_statuses")
+}
+
+/// 工作成果。同一人同一天最多 3 筆（AC-4.1）。
+model Entry {
+  id           Int            @id @default(autoincrement())
+  userId       Int
+  /// 填報日期（台灣日期 YYYY-MM-DD）
+  workDate     String
+  content      String
+  /// 量化數值（選填，可含小數）
+  quantValue   Float?
+  /// 單位文字；刪除單位清單項目後仍照常顯示（AC-13.4）
+  quantUnit    String?
+  /// 推薦為亮點
+  recommended  Boolean        @default(false)
+  /// 主管的目前分數；有值就鎖定，同仁不能修改（AC-4.7）
+  currentScore Int?
+  /// 送出時間；由程式以 now() 寫入
+  createdAt    DateTime
+  updatedAt    DateTime
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reactions    Reaction[]
+  scoreHistory ScoreHistory[]
+  reads        EntryRead[]
+  aiEvaluations AiEvaluation[]
+  notifications Notification[]
+  digestItem   HighlightDigestItem?
+
+  @@index([userId, workDate])
+  @@index([workDate])
+  @@index([createdAt])
+  @@map("entries")
+}
+
+// ───────────── 主管回應（FR-7、FR-8） ─────────────
+
+enum ReactionType {
+  like
+  star
+  comment
+}
+
+/// 主管回應：👍、⭐、留言。取消時填 canceledAt，不刪除（AC-7.2 保留紀錄）。
+model Reaction {
+  id         Int           @id @default(autoincrement())
+  entryId    Int
+  managerId  Int
+  type       ReactionType
+  comment    String?
+  /// 是否從信件確認頁送出（AC-6.4）
+  viaEmail   Boolean       @default(false)
+  createdAt  DateTime
+  canceledAt DateTime?
+  entry      Entry         @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  manager    User          @relation(fields: [managerId], references: [id])
+  notification Notification?
+
+  @@index([entryId])
+  @@map("reactions")
+}
+
+enum ScoreSource {
+  manual
+  /// 採用 AI 建議（AC-11.2）
+  ai_accept
+}
+
+/// 分數修改歷程（AC-7.2）。
+model ScoreHistory {
+  id        Int         @id @default(autoincrement())
+  entryId   Int
+  managerId Int
+  oldScore  Int?
+  newScore  Int
+  source    ScoreSource
+  createdAt DateTime
+  entry     Entry       @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  manager   User        @relation(fields: [managerId], references: [id])
+
+  @@index([entryId])
+  @@map("score_history")
+}
+
+/// 主管已讀（AC-7.3、AC-8.5）。
+model EntryRead {
+  entryId   Int
+  managerId Int
+  readAt    DateTime
+  entry     Entry    @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  manager   User     @relation(fields: [managerId], references: [id])
+
+  @@id([entryId, managerId])
+  @@map("entry_reads")
+}
+
+/// 同仁的通知：主管按 👍、標 ⭐、留言時建立（AC-8.1）；回饋信寄出後填 emailedAt（AC-8.2）。
+model Notification {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  entryId    Int
+  reactionId Int       @unique
+  createdAt  DateTime
+  readAt     DateTime?
+  emailedAt  DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entry      Entry     @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  reaction   Reaction  @relation(fields: [reactionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+/// 評分標準版本。每次儲存都新增一版，舊版保留（AC-13.3）。
+model RubricVersion {
+  id          Int            @id @default(autoincrement())
+  version     Int            @unique
+  /// 1–5 分各級的意義與例子（JSON）
+  content     String
+  /// null 表示系統預設（附錄 A）
+  createdById Int?
+  createdAt   DateTime
+  evaluations AiEvaluation[]
+
+  @@map("rubric_versions")
+}
+
+// ───────────── AI 初評（FR-11） ─────────────
+
+enum AiStatus {
+  pending
+  running
+  done
+  failed
+}
+
+/// AI 初評，同時作為佇列。與主管分數分開保存（AC-11.9）。
+model AiEvaluation {
+  id              Int            @id @default(autoincrement())
+  entryId         Int
+  rubricVersionId Int?
+  status          AiStatus       @default(pending)
+  /// 已嘗試次數；第一次加重試 2 次，最多 3 次（AC-11.4）
+  attempts        Int            @default(0)
+  nextAttemptAt   DateTime
+  suggestedScore  Int?
+  reason          String?
+  isCandidate     Boolean?
+  /// 問題標記（JSON 陣列）：vague、unreasonable_number、duplicate
+  flags           String?
+  error           String?
+  /// 實際送給 AI 的資料（AC-11.5 檢查用）
+  requestJson     String?
+  /// 是否為這筆成果最新一次完成的初評（主管畫面、篩選與一致率都用這筆）
+  isLatest        Boolean        @default(false)
+  createdAt       DateTime
+  startedAt       DateTime?
+  completedAt     DateTime?
+  entry           Entry          @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  rubricVersion   RubricVersion? @relation(fields: [rubricVersionId], references: [id])
+
+  @@index([entryId])
+  @@index([status, nextAttemptAt])
+  @@index([isLatest])
+  @@map("ai_evaluations")
+}
+
+// ───────────── 寄信與排程（FR-5、FR-6、FR-8、FR-9、FR-13） ─────────────
+
+enum EmailStatus {
+  /// 寄送中
+  pending
+  sent
+  /// 第一次失敗，等待重試
+  retrying
+  failed
+  /// 未寄送（例如本週無亮點）
+  skipped
+}
+
+/// 寄信紀錄與重試佇列（AC-13.5、AC-5.5）。保存信件內容，重試時原樣再寄。
+model EmailLog {
+  id          Int         @id @default(autoincrement())
+  /// login / welcome / reminder / digest / feedback / highlight
+  type        String
+  toUserId    Int?
+  toEmail     String
+  subject     String
+  html        String
+  scheduledAt DateTime
+  sentAt      DateTime?
+  status      EmailStatus @default(pending)
+  attempts    Int         @default(0)
+  nextRetryAt DateTime?
+  error       String?
+  /// 備註，例如「本週無亮點，未寄送」
+  note        String?
+  createdAt   DateTime
+
+  @@index([createdAt])
+  @@index([status, nextRetryAt])
+  @@map("email_logs")
+}
+
+/// 排程執行紀錄：同一工作同一天只跑一次。
+model JobRun {
+  job        String
+  runDate    String
+  startedAt  DateTime
+  finishedAt DateTime?
+  /// 執行結果摘要，例如「寄出 5 封」「非工作日，未寄送」
+  summary    String?
+
+  @@id([job, runDate])
+  @@map("job_runs")
+}
+
+/// 週亮點信（FR-9）。每筆成果只會出現在一封亮點信中（entryId 唯一）。
+model HighlightDigest {
+  id      Int                   @id @default(autoincrement())
+  runDate String
+  sentAt  DateTime
+  items   HighlightDigestItem[]
+
+  @@map("highlight_digests")
+}
+
+model HighlightDigestItem {
+  digestId Int
+  entryId  Int             @unique
+  digest   HighlightDigest @relation(fields: [digestId], references: [id], onDelete: Cascade)
+  entry    Entry           @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@id([digestId, entryId])
+  @@map("highlight_digest_items")
 }
 
 // ───────────── 開發用 ─────────────

@@ -3,6 +3,7 @@
 import { refresh } from "next/cache";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
+import { cleanRubricInput, saveRubric, type RubricErrors, type RubricLevel } from "@/lib/rubric";
 import {
   addListItem,
   cleanSettingsInput,
@@ -29,6 +30,26 @@ export async function updateSettingsAction(_prev: SettingsFormState, formData: F
   if (!result.ok) return { errors: result.errors, message: "有欄位格式不正確，尚未儲存", values: input };
   refresh();
   return { saved: true, message: result.changed ? "已儲存" : "沒有變更", values: input };
+}
+
+export type RubricFormState = {
+  errors?: RubricErrors;
+  message?: string;
+  values?: RubricLevel[];
+  version?: number;
+};
+
+/** 評分標準：每次儲存為新版本（AC-13.3） */
+export async function saveRubricAction(_prev: RubricFormState, formData: FormData): Promise<RubricFormState> {
+  const actor = await requireRole(Role.admin);
+
+  const levels = cleanRubricInput(Object.fromEntries(formData));
+  const result = await saveRubric(actor.id, levels);
+  if (!result.ok) return { errors: result.errors, message: "有欄位需要修正，尚未儲存", values: levels };
+  refresh();
+  return result.version
+    ? { message: `已儲存為第 ${result.version} 版`, values: levels, version: result.version }
+    : { message: "沒有變更", values: levels };
 }
 
 function isListKind(value: unknown): value is ListKind {

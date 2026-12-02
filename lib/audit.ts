@@ -6,7 +6,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { ROLE_LABELS, isRole } from "@/lib/auth/roles";
 
-export type AuditEntity = "user" | "leave" | "calendar" | "setting" | "unit" | "vague_term";
+export type AuditEntity = "user" | "leave" | "calendar" | "setting" | "unit" | "vague_term" | "rubric";
 export type AuditAction = "create" | "update" | "delete" | "disable" | "enable";
 export type AuditValues = Record<string, unknown>;
 
@@ -62,6 +62,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   setting: "系統設定",
   unit: "單位清單",
   vague_term: "空泛用語清單",
+  rubric: "評分標準",
 };
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -90,12 +91,21 @@ const FIELD_LABELS: Record<string, string> = {
   feedbackTime: "回饋彙整信時間",
   highlightTime: "週亮點信時間",
   showScoreToStaff: "分數對同仁顯示",
+  aiEnabled: "AI 初評",
+  version: "版本",
+  ...Object.fromEntries(
+    [5, 4, 3, 2, 1].flatMap((score) => [
+      [`score${score}Meaning`, `${score} 分意義`],
+      [`score${score}Example`, `${score} 分例子`],
+    ]),
+  ),
 };
 
 const VALUE_LABELS: Record<string, Record<string, string>> = {
   status: { active: "啟用", disabled: "停用" },
   type: { holiday: "放假", workday: "補班" },
   showScoreToStaff: { true: "顯示", false: "不顯示" },
+  aiEnabled: { true: "開啟", false: "關閉" },
 };
 
 function formatValue(field: string, value: unknown): string {

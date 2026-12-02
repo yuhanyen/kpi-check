@@ -89,8 +89,16 @@ export async function launch({ width = 1280, height = 900 } = {}) {
       }
       return false;
     },
+    /** 模擬輸入：用原生的 value setter，受 React 控制的欄位（controlled input）也會收到變更 */
     async fill(selector, value) {
-      await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+          : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, ${JSON.stringify(value)});
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
     },
     async check(selector, checked = true) {
       await evaluate(`(() => { document.querySelector(${JSON.stringify(selector)}).checked = ${checked}; })()`);

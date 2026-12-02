@@ -2,9 +2,11 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
+import { getLatestRubric } from "@/lib/rubric";
 import { getSettings, LIST_CONFIG, listItems, type ListKind } from "@/lib/settings";
-import { addListItemAction, removeListItemAction, updateSettingsAction } from "./actions";
+import { addListItemAction, removeListItemAction, saveRubricAction, updateSettingsAction } from "./actions";
 import { ListEditor } from "./list-editor";
+import { RubricForm } from "./rubric-form";
 import { SettingsForm } from "./settings-form";
 
 export const metadata: Metadata = {
@@ -19,10 +21,11 @@ const LIST_HINTS: Record<ListKind, string> = {
 async function SettingsContent() {
   await requireRole(Role.admin);
 
-  const [settings, units, vagueTerms] = await Promise.all([
+  const [settings, units, vagueTerms, rubric] = await Promise.all([
     getSettings(),
     listItems("unit"),
     listItems("vague_term"),
+    getLatestRubric(),
   ]);
   const lists: { kind: ListKind; items: typeof units }[] = [
     { kind: "unit", items: units },
@@ -52,6 +55,14 @@ async function SettingsContent() {
           />
         </section>
       ))}
+
+      <section aria-labelledby="rubric-heading" className="mt-10 max-w-3xl border-t border-zinc-200 pt-6 dark:border-zinc-800">
+        <h2 id="rubric-heading" className="text-lg font-semibold">
+          評分標準
+        </h2>
+        <p className="mt-1 mb-4 text-sm text-zinc-500">所有人都能在「評分標準」頁看到最新版本；AI 初評也依最新版本評估。</p>
+        <RubricForm action={saveRubricAction} initial={rubric.levels} version={rubric.version} />
+      </section>
     </>
   );
 }

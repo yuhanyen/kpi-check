@@ -1,0 +1,58 @@
+/**
+ * 催填信（FR-5）。每個工作日寄給「當天沒有任何成果、未選快速狀態、未請假、帳號啟用中」的同仁（AC-5.1）。
+ * 非工作日不寄（AC-5.2、AC-3.1）；補班日照寄（AC-3.2）；請假日不寄（AC-3.3）。
+ */
+import { ReactionType } from "@/generated/prisma/enums";
+import { prisma } from "@/lib/db";
+import { issueFillToken } from "@/lib/auth/link-tokens";
+import { isFilledIn, isWorkdayIn, listStaffUsers, loadFillData, requirementIn } from "@/lib/fill-status";
+import { sendLoggedMail } from "@/lib/mail/send";
+import { appUrl, reminderMail } from "@/lib/mail/templates";
+import { formatDateLabel, now } from "@/lib/time";
+
+export const GOOD_NEWS_DAYS = 7;
+
+/** 過去 7 天收到 👍、⭐、留言的成果筆數（AC-5.4）。 */
+export async function goodNewsCounts(userId: number, at = now()) {
+  const since = new Date(at.getTime() - GOOD_NEWS_DAYS * 24 * 60 * 60 * 1000);
+  const reactions = await prisma.reaction.findMany({
+    where: { canceledAt: null, createdAt: { gte: since, lte: at }, entry: { userId } },
+    select: { entryId: true, type: true },
+  });
+  const entriesWith = (type: ReactionType) => new Set(reactions.filter((r) => r.type === type).map((r) => r.entryId)).size;
+  return { likes: entriesWith(ReactionType.like), stars: entriesWith(ReactionType.star), comments: entriesWith(ReactionType.comment) };
+}
+
+/** 今天要收到催填信的同仁。 */
+export async function reminderRecipients(date: string) {
+  const [data, users] = await Promise.all([loadFillData(date, date), listStaffUsers({ activeOnly: true })]);
+  if (!isWorkdayIn(data, date)) return { workday: false, users: [] };
+  return {
+    workday: true,
+    users: users.filter((user) => requirementIn(data, user, date).required && !isFilledIn(data, user.id, date)),
+  };
+}
+
+export async function runReminderJob(date: string, scheduledAt: Date): Promise<string> {
+  const { workday, users } = await reminderRecipients(date);
+  if (!workday) return "非工作日，未寄送";
+
+  let failed = 0;
+  for (const user of users) {
+    const token = await issueFillToken(user.id, date);
+    const ok = await sendLoggedMail({
+      type: "reminder",
+      toUserId: user.id,
+      scheduledAt,
+      message: reminderMail({
+        to: user.email,
+        name: user.name,
+        dateLabel: formatDateLabel(date),
+        fillUrl: appUrl(`/fill?token=${encodeURIComponent(token)}`),
+        goodNews: await goodNewsCounts(user.id),
+      }),
+    });
+    if (!ok) failed++;
+  }
+  return `寄出 ${users.length} 封${failed ? `（${failed} 封失敗，10 分鐘後重試）` : ""}`;
+}

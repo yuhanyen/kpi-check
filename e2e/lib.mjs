@@ -205,6 +205,38 @@ export function dateLabel(date) {
   return `${date.replaceAll("-", "/")}（${"日一二三四五六"[dow(date)]}）`;
 }
 
+/**
+ * 以指定的台灣時間執行排程工作（npm run job），回傳指令輸出。
+ * env 可暫時覆寫環境變數，例如 { MAIL_MODE: "smtp", SMTP_HOST: "127.0.0.1" } 製造寄送失敗。
+ */
+export async function runJob(job, at, { force = false, env = {} } = {}) {
+  const { execSync } = await import("node:child_process");
+  return execSync(`npx tsx scripts/job.ts ${job} --at "${at}"${force ? " --force" : ""}`, {
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+}
+
+/** 唯讀查詢開發資料庫（e2e/check-db.ts）。 */
+export async function checkDb(...args) {
+  const { execSync } = await import("node:child_process");
+  const out = execSync(`npx tsx e2e/check-db.ts ${args.map((a) => `"${a}"`).join(" ")}`, { encoding: "utf8" });
+  return JSON.parse(out.trim().split("\n").at(-1));
+}
+
+/** 頁面上含某段文字的成果編號（data-entry-id） */
+export function entryIdByContent(html, content) {
+  const chunk = html.split('data-entry-id="').slice(1).find((c) => c.split(/<\/(?:li|article)>/)[0].includes(content));
+  return chunk ? Number(chunk.match(/^(\d+)/)[1]) : null;
+}
+
+/** 信件中某筆成果之後的第 n 個確認連結 token（0＝👍、1＝⭐） */
+export function confirmTokenAfter(mailHtml, content, n = 0) {
+  const index = mailHtml.indexOf(content);
+  if (index < 0) return null;
+  return [...mailHtml.slice(index).matchAll(/\/confirm\?token=([A-Za-z0-9_-]+)/g)][n]?.[1] ?? null;
+}
+
 /** 呼叫共用判斷功能（e2e/check-day.ts），查詢開發資料庫。每個參數是「日期」或「日期,Email」。 */
 export async function checkDays(...queries) {
   const { execSync } = await import("node:child_process");

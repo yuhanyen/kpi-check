@@ -9,6 +9,8 @@ export type AppSettings = {
   feedbackTime: string;
   highlightTime: string;
   showScoreToStaff: boolean;
+  /** AI 初評開關（FR-13、AC-11.8） */
+  aiEnabled: boolean;
 };
 
 export const SETTING_DEFAULTS: AppSettings = {
@@ -17,6 +19,7 @@ export const SETTING_DEFAULTS: AppSettings = {
   feedbackTime: "17:30",
   highlightTime: "16:00",
   showScoreToStaff: false,
+  aiEnabled: true,
 };
 
 export type MailTimeKey = "reminderTime" | "digestTime" | "feedbackTime" | "highlightTime";

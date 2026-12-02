@@ -18,3 +18,10 @@ export async function requireRole(role: Role): Promise<CurrentUser> {
   if (!user.roles.includes(role)) redirect("/forbidden");
   return user;
 }
+
+/** 具備其中任一角色即可（例如指標儀表板：主管或管理者，AC-12.4）。 */
+export async function requireAnyRole(roles: Role[]): Promise<CurrentUser> {
+  const user = await requireUser();
+  if (!roles.some((role) => user.roles.includes(role))) redirect("/forbidden");
+  return user;
+}

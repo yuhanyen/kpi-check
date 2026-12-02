@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { UserStatus } from "@/generated/prisma/enums";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
-import { sendMail } from "@/lib/mail/send";
+import { sendLoggedMail } from "@/lib/mail/send";
 import { welcomeMail } from "@/lib/mail/templates";
 import {
   cleanUserInput,
@@ -42,12 +42,12 @@ export async function createUserAction(_prev: UserFormState, formData: FormData)
   if (!result.ok) return { errors: result.errors, message: result.message, values: input };
 
   if (formData.get("sendWelcome") === "on") {
-    try {
-      await sendMail(welcomeMail({ to: input.email, name: input.name }));
-    } catch (error) {
-      // 寄信失敗不影響人員建立；寄信紀錄與重試在 task.md T6-1 加上
-      console.error("歡迎信寄送失敗", error);
-    }
+    // 寄送失敗不影響人員建立：記入寄信紀錄，10 分鐘後自動重試（AC-13.7）
+    await sendLoggedMail({
+      type: "welcome",
+      toUserId: result.userId,
+      message: welcomeMail({ to: input.email, name: input.name }),
+    });
   }
   redirect("/admin/users");
 }

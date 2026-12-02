@@ -1,6 +1,6 @@
 # plan.md｜每日工作成果填報系統（kpi-check）
 
-> 對應規格：spec.md v0.3｜日期：2026-11-26｜狀態：使用者已確認採用方案 A（2026-11-24）
+> 對應規格：spec.md v0.4｜日期：2026-12-02｜狀態：使用者已確認採用方案 A（2026-11-24）；寄信用 Gmail SMTP、AI 用 Google Gemini（2026-11-30）
 > 本文件寫「怎麼做」。功能與驗收條件以 spec.md 為準；技術決定改變時只改本文件。
 
 ---
@@ -100,10 +100,10 @@ kpi-check/
 | `score_history` | id、entry_id、manager_id、old_score、new_score、source（manual／ai_accept）、created_at | 分數修改歷程 |
 | `entry_reads` | entry_id、manager_id、read_at | 主管已讀 |
 | `rubric_versions` | id、version、content、created_by、created_at | 評分標準版本 |
-| `ai_evaluations` | id、entry_id、rubric_version_id、status、attempts、suggested_score、reason、is_candidate、flags（JSON）、error、created_at、completed_at | AI 初評與佇列 |
+| `ai_evaluations` | id、entry_id、rubric_version_id、status、attempts、next_attempt_at、suggested_score、reason、is_candidate、flags（JSON）、error、request_json、is_latest、created_at、started_at、completed_at | AI 初評與佇列；request_json 為實際送出的資料（AC-11.5）；is_latest 標記每筆成果最新一次完成的初評（主管畫面、AI 篩選、一致率都用它） |
 | `notifications` | id、user_id、entry_id、reaction_id、read_at、emailed_at、created_at | 同仁通知列表與回饋信來源 |
-| `email_logs` | id、type、to_user_id、to_email、scheduled_at、sent_at、status、attempts、next_retry_at、error | 寄信紀錄與重試 |
-| `job_runs` | job、run_date、status、started_at、finished_at（job＋run_date 唯一） | 排程防重複 |
+| `email_logs` | id、type、to_user_id、to_email、subject、html、scheduled_at、sent_at、status（pending／sent／retrying／failed／skipped）、attempts、next_retry_at、error、note | 寄信紀錄與重試；保存信件內容以便原樣重寄；skipped＋note 用於「本週無亮點，未寄送」 |
+| `job_runs` | job、run_date、started_at、finished_at、summary（job＋run_date 唯一） | 排程防重複，summary 記執行結果 |
 | `highlight_digests` | id、sent_at；`highlight_digest_items`：digest_id、entry_id（entry_id 唯一） | 週亮點信，確保每筆只出現一次 |
 | `settings` | key、value | 寄信時間、分數顯示、AI 開關；沒存的項目用程式預設值（`lib/settings-config.ts`）；`lists.seeded` 標記預設清單已建立 |
 | `units`、`vague_terms` | id、label、deleted_at | 單位清單、空泛用語清單（軟刪除，歷史資料照常顯示）；第一次讀取時建立附錄 B 的預設值 |
@@ -149,13 +149,14 @@ kpi-check/
 | `APP_BASE_URL` | 信件連結用的系統網址 |
 | `SESSION_SECRET` | session 與 token 雜湊用的密鑰 |
 | `MAIL_MODE` | `dev`（寫入開發信箱）或 `smtp` |
-| `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASS`、`MAIL_FROM` | 寄信設定（spec.md Q-1） |
-| `AI_PROVIDER` | `mock` 或真實供應商名稱（spec.md Q-2） |
-| `AI_API_KEY`、`AI_MODEL` | 真實供應商的金鑰與模型 |
+| `SMTP_HOST`、`SMTP_PORT`、`SMTP_USER`、`SMTP_PASS`、`MAIL_FROM` | 寄信設定（spec.md Q-1：Gmail SMTP，`smtp.gmail.com`、465 或 587、應用程式密碼） |
+| `AI_PROVIDER` | `mock`（模擬模式）或 `gemini`（spec.md Q-2） |
+| `AI_API_KEY`、`AI_MODEL` | Gemini 金鑰（放在請求標頭 `x-goog-api-key`，不放網址）與模型；模型留空預設 `gemini-3.6-flash` |
 
 - **開發信箱**：本機沒有安裝 Mailpit，改用內建做法：`MAIL_MODE=dev` 時，信件寫入 `dev_mails` 資料表，開發模式下提供 `/dev/mailbox` 頁面檢視 HTML 信件。正式環境不會出現這個頁面。不必另外安裝軟體。
 - **信件範本**：`lib/mail/templates.ts`，HTML 字串＋內嵌樣式（不使用 React Email，減少相依套件）；使用者資料一律經 `escapeHtml`。
-- **AI**：`lib/ai/` 定義統一介面 `evaluate(input) → { score, reason, isCandidate, flags }`，先做 mock；Q-2 確認後再接真實供應商（task T5-3）。
+- **AI**：`lib/ai/` 定義統一介面 `evaluate(request) → 原始輸出`，再由 `parseAiResult` 檢查格式（AC-11.7）。`mock.ts` 為模擬模式；`gemini.ts` 呼叫 generateContent REST API，要求 JSON 輸出（responseSchema、temperature 0），逾時 30 秒。提示詞在 `prompt.ts`（spec.md 第 6 節），填報內容以 JSON 資料傳入並聲明其中的指令不得照做。
+- **寄信**：Gmail 一般帳號每日寄送上限約 500 封；200 人規模下，週亮點信（全體）加上催填、回饋信的高峰可能接近上限。人數多時改用 Google Workspace 帳號或專用寄信服務，只需改 `.env`。
 
 ---
 
@@ -176,8 +177,9 @@ kpi-check/
 | `npm test` | Vitest 單元測試 |
 | `npm run mail:test` | 寄一封測試信到開發信箱（/dev/mailbox） |
 | `npm run create-admin -- --name 王小明 --email a@example.com` | 建立系統管理者（T1-1） |
-
-- 後續任務會加入：`npm run worker`（排程，T6-2）、`npm run job -- <工作> --at "2026-12-05T16:30"`（T6-2）。
+| `npm run worker` | 排程 worker：每分鐘執行到時間的寄信、AI 初評佇列、寄信重試（T6-2） |
+| `npm run job -- <工作> --at "2026-12-05T16:30" [--force]` | 以指定的台灣時間執行排程工作：reminder、digest、feedback、highlight、ai、retry、due（T6-2） |
+| `npm run ai:samples` | 以 `.env` 的 AI 供應商跑 10 筆測試成果，輸出結果表（T5-3） |
 - **單元測試**：Vitest 使用獨立的測試資料庫（系統暫存資料夾的 `kpi-check-test.db`），每次執行前重建並套用所有 migration；`tests/helpers.ts` 的 `resetDb()` 在每個測試前清空資料。
 - **端對端驗證**：`e2e/` 內的腳本（見 `e2e/README.md`），以 HTTP 與背景執行的 Edge 實際操作系統；`e2e/check-day.ts` 直接呼叫共用判斷功能查詢開發資料庫。
 
@@ -200,6 +202,19 @@ kpi-check/
 - **變更後更新畫面**：Server Action 成功後回傳結果的，呼叫 `refresh()`（`next/cache`）；要換頁的用 `redirect()`。
 - **列表中的刪除按鈕**：要刪除的編號以表單欄位送出，伺服器端一律重新確認擁有者；不是本人的資料回「找不到」，不透露是否存在（AC-1.5）。
 
+### 實作慣例（第 3～8 部分確立）
+
+- **填報的兩種身分**：今日填報頁（登入）與催填信的免登入填報頁共用 `app/(app)/staff/fill-actions.ts`。第一個參數 `token` 為空字串時用登入狀態；否則每次送出都重新檢查連結，且只能填連結指定的日期。免登入連結不建立登入狀態。
+- **填報狀況的批次計算只有一份**：`lib/fill-status.ts`（`loadFillData` 一次讀出期間資料，`requirementIn`、`isFilledIn`、`consecutiveMissed`）。催填收件者、總集合信未填名單與連續天數、指標、同仁填報狀況表都用它。
+- **主管回應**：`lib/reviews.ts`。回應只取消不刪除；「已回應」＝曾有任何回應（含已取消）或評分紀錄；👍、⭐、留言建立通知，取消不建立。
+- **AI 初評**：送出或修改成果後 `enqueueEvaluation`，Server Action 以 `after()` 在回應送出後立即處理；worker 每分鐘補處理與重試。處理時先以條件更新「搶下」該筆，避免 web 與 worker 重複處理。模擬模式的特殊字「[模擬逾時]」「[模擬格式錯誤]」只供測試失敗處理。
+- **寄信**：所有信件都經 `sendLoggedMail`（先寫紀錄再寄，失敗排 10 分鐘後重試一次）；排程工作每封信各自處理，一封失敗不影響其他人。`lib/mail/templates.ts` 的使用者資料一律經 `escapeHtml`。
+- **排程**：`lib/jobs/index.ts` 的 `runDueJobs()` 比對系統設定時間與 `job_runs`；所有「今天」「工作日」都取自 `now()`，指定日期指令以 `setClock` 模擬時間（時鐘從指定時間起照常前進）。
+- **在畫面中寫入資料**：明細頁開啟即標已讀、通知頁開啟即標為已讀，都在權限檢查（含 `io()`）與讀取網址參數之後才執行；Partial Prefetching 只預先載入不依賴網址與請求時間的部分，所以預先載入不會誤標已讀。不要對這兩頁的連結使用 `prefetch={true}`。
+- **錯誤畫面**：`app/error.tsx`、`app/global-error.tsx`、`app/not-found.tsx` 只顯示一般訊息；正式模式下 Next.js 不送出錯誤細節（已以 `next start` 驗證）。
+- **CSV**：UTF-8 含 BOM；以 `= + - @` 開頭的文字前加單引號，避免被試算表當成公式（CSV 注入）。
+- **一週全流程**：`tests/week-flow.test.ts` 以模擬日期依序跑 spec.md 第 4 節四個情境（含一個放假日），作為 T8-3 的自動化驗收。
+
 ---
 
 ## 7. 部署（待 spec.md Q-3 確認）
@@ -220,4 +235,6 @@ kpi-check/
 | 企業郵件過濾把系統信當成垃圾信 | 催填信、回饋信沒人看到 | 用業主網域寄信並設定 SPF／DKIM（Q-1） |
 | 伺服器時區不是台灣 | 「今天」判斷錯誤，寄錯人或寄錯天 | 所有日期都經 `lib/time.ts` 以 Asia/Taipei 計算，並有測試 |
 | AI 服務延遲、費用或停用 | 主管看不到初評 | 非同步佇列、重試、失敗標示，AI 可關閉（AC-11.4、AC-11.8） |
-| worker 程序停止 | 排程信全部不會寄出 | 寄信紀錄頁可看到缺漏；部署時設定自動重啟 |
+| Gemini 免費層級的資料使用條款 | 工作內容可能被用於改善 Google 服務 | 正式使用前改用付費層級；送出的資料已依 AC-11.5 最小化 |
+| Gmail 每日寄送上限 | 人數多時信件被擋 | 寄信紀錄可看到失敗原因；改用 Workspace 帳號或專用寄信服務（只改 `.env`） |
+| worker 程序停止 | 排程信全部不會寄出 | 寄信紀錄頁可看到缺漏；worker 重啟後，當天已過時間但還沒跑的工作會補跑；部署時設定自動重啟 |

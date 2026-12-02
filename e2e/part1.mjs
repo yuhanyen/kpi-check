@@ -101,7 +101,7 @@ for (const path of ["/admin", "/admin/users", "/admin/users/new", "/manager"]) {
   const res = await mei.get(path);
   const visible = text(res.html);
   check(`AC-1.4 同仁直接輸入網址 ${path}：導向無權限頁，且看不到任何管理介面`,
-    redirectTarget(res) === "/forbidden" && !/人員管理|新增人員|系統管理|主管總覽|編輯人員/.test(visible.replace(/<nav[\s\S]*?<\/nav>/, "")),
+    redirectTarget(res) === "/forbidden" && !/人員管理|新增人員|系統管理|主管總覽|填報總覽|編輯人員/.test(visible.replace(/<nav[\s\S]*?<\/nav>/, "")),
     visible.slice(0, 200));
 }
 check("無權限頁顯示說明", text((await mei.get("/forbidden")).html).includes("您沒有權限開啟這個頁面"));
@@ -127,7 +127,7 @@ check("AC-1.4 越權停用沒有生效（管理者仍為啟用）", text((await 
 
 const { client: chen } = await loginAs("chen@example.com");
 check("主管首頁導向 /manager", redirectTarget(await chen.get("/")) === "/manager");
-check("主管可開啟 /manager", text((await chen.get("/manager")).html).includes("陳主管 您好"));
+check("主管可開啟 /manager", text((await chen.get("/manager")).html).includes("填報總覽"));
 check("主管（無同仁、管理者角色）不能開 /staff、/admin",
   redirectTarget(await chen.get("/staff")) === "/forbidden" && redirectTarget(await chen.get("/admin")) === "/forbidden");
 

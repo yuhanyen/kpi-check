@@ -26,17 +26,19 @@ const form = (overrides: Record<string, string> = {}) =>
     feedbackTime: "17:30",
     highlightTime: "16:00",
     showScoreToStaff: "false",
+    aiEnabled: "true",
     ...overrides,
   });
 
 describe("預設值（spec.md Q-8、Q-6、附錄 B）", () => {
-  it("寄信時間與分數顯示", async () => {
+  it("寄信時間、分數顯示、AI 初評開關", async () => {
     expect(await getSettings()).toEqual({
       reminderTime: "16:30",
       digestTime: "09:00",
       feedbackTime: "17:30",
       highlightTime: "16:00",
       showScoreToStaff: false,
+      aiEnabled: true,
     });
   });
 

@@ -1,0 +1,207 @@
+import Link from "next/link";
+import { ActionForm } from "@/components/action-form";
+import { CommentForm } from "@/components/review/comment-form";
+import { linkClass, secondaryButtonClass } from "@/components/ui";
+import {
+  acceptAiAction,
+  commentAction,
+  reevaluateAction,
+  setScoreAction,
+  toggleLikeAction,
+  toggleStarAction,
+} from "@/app/(app)/manager/actions";
+import { AI_FAILED_LABEL } from "@/lib/ai/queue";
+import { AI_FLAG_LABELS, isAiFlag } from "@/lib/ai/types";
+import { formatQuant } from "@/lib/entry-rules";
+import type { ReviewEntry } from "@/lib/overview";
+import { formatDateLabel, formatTaipeiDateTime } from "@/lib/time";
+
+const chip = "rounded px-2 py-0.5 text-sm";
+const toggleClass = (active: boolean) =>
+  `inline-flex min-h-11 items-center justify-center rounded-md border px-3 font-medium ${
+    active
+      ? "border-blue-700 bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200"
+      : "border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+  }`;
+
+/** 主管畫面的一筆成果：AI 初評、分數、👍、⭐、留言（總覽頁與明細頁共用）。 */
+export function ReviewCard({ entry, detail = false }: { entry: ReviewEntry; detail?: boolean }) {
+  const quant = formatQuant(entry.quantValue, entry.quantUnit);
+  const ai = entry.ai;
+  const hidden = <input type="hidden" name="entryId" value={entry.id} />;
+
+  return (
+    <article data-entry-id={entry.id} className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+      <header className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-medium">
+          {entry.userName}
+          {entry.userDisabled && <span className={`${chip} ml-2 bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200`}>已停用</span>}
+          <span className="ml-2 text-sm font-normal text-zinc-500">{formatDateLabel(entry.workDate)}</span>
+        </p>
+        <p className="text-sm text-zinc-500">
+          送出 {formatTaipeiDateTime(entry.createdAt)}
+          {!detail && (
+            <Link href={`/manager/review?user=${entry.userId}&date=${entry.workDate}`} className={`${linkClass} ml-3`}>
+              明細
+            </Link>
+          )}
+        </p>
+      </header>
+
+      <p className="mt-2 break-words whitespace-pre-wrap">{entry.content}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {quant && <span className={`${chip} bg-blue-50 text-blue-800 dark:bg-blue-950 dark:text-blue-200`}>{quant}</span>}
+        {entry.recommended && <span className={`${chip} bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200`}>同仁推薦為亮點</span>}
+        {entry.likeCount > 0 && <span className={chip}>👍 {entry.likeCount}</span>}
+        {entry.starred && <span className={chip}>⭐ 亮點</span>}
+      </div>
+
+      {ai && (
+        <div className="mt-3 rounded-md bg-violet-50 p-3 text-sm dark:bg-violet-950" data-testid="ai-box">
+          {ai.status === "pending" && <p>🤖 AI 初評中…</p>}
+          {ai.status === "failed" && (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-red-700 dark:text-red-300">🤖 {AI_FAILED_LABEL}</p>
+              {!entry.own && (
+                <ActionForm action={reevaluateAction}>
+                  {hidden}
+                  <button type="submit" className={`${secondaryButtonClass} px-3 text-sm`}>
+                    重新初評
+                  </button>
+                </ActionForm>
+              )}
+            </div>
+          )}
+          {ai.status === "done" && (
+            <div className="space-y-2">
+              <p>
+                🤖 <strong>AI 建議 {ai.suggestedScore} 分</strong>：{ai.reason}
+                {ai.rubricVersion && <span className="ml-2 text-zinc-500">（評分標準第 {ai.rubricVersion} 版）</span>}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {ai.isCandidate && <span className={`${chip} bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100`}>AI 亮點候選</span>}
+                {ai.flags.filter(isAiFlag).map((flag) => (
+                  <span key={flag} className={`${chip} bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-100`}>
+                    {AI_FLAG_LABELS[flag]}
+                  </span>
+                ))}
+              </div>
+              {!entry.own && (
+                <div className="flex flex-wrap gap-3">
+                  <ActionForm action={acceptAiAction}>
+                    {hidden}
+                    <button type="submit" className={`${secondaryButtonClass} px-3 text-sm`}>
+                      同意（評 {ai.suggestedScore} 分）
+                    </button>
+                  </ActionForm>
+                  <ActionForm action={reevaluateAction} showMessage={false}>
+                    {hidden}
+                    <button type="submit" className={`${secondaryButtonClass} px-3 text-sm`}>
+                      重新初評
+                    </button>
+                  </ActionForm>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {entry.own ? (
+        <p className="mt-3 text-sm text-zinc-500">這是你自己的成果，不能評分或回應。</p>
+      ) : (
+        <div className="mt-3 space-y-3">
+          <ActionForm action={setScoreAction} className="flex flex-wrap items-center gap-2">
+            {hidden}
+            <span className="text-sm font-medium" id={`score-label-${entry.id}`}>
+              分數{entry.currentScore !== null ? `（目前 ${entry.currentScore} 分）` : "（尚未評分）"}
+            </span>
+            {[1, 2, 3, 4, 5].map((score) => (
+              <button
+                key={score}
+                type="submit"
+                name="score"
+                value={score}
+                aria-pressed={entry.currentScore === score}
+                aria-label={`評 ${score} 分`}
+                className={`${toggleClass(entry.currentScore === score)} w-11`}
+              >
+                {score}
+              </button>
+            ))}
+          </ActionForm>
+          <div className="flex flex-wrap gap-3">
+            <ActionForm action={toggleLikeAction} showMessage={false}>
+              {hidden}
+              <button type="submit" aria-pressed={entry.likedByMe} className={toggleClass(entry.likedByMe)}>
+                👍 {entry.likedByMe ? "已按讚" : "按讚"}
+              </button>
+            </ActionForm>
+            <ActionForm action={toggleStarAction} showMessage={false}>
+              {hidden}
+              <button type="submit" aria-pressed={entry.starred} className={toggleClass(entry.starred)}>
+                ⭐ {entry.starred ? "已選為亮點" : "選為亮點"}
+              </button>
+            </ActionForm>
+          </div>
+        </div>
+      )}
+
+      {entry.comments.length > 0 && (
+        <ul className="mt-3 space-y-1 border-l-2 border-zinc-200 pl-3 text-sm dark:border-zinc-700">
+          {entry.comments.map((comment) => (
+            <li key={comment.id}>
+              <span className="font-medium">{comment.managerName}</span>：{comment.text}
+              <span className="ml-2 text-zinc-500">{formatTaipeiDateTime(comment.createdAt)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {detail && (
+        <>
+          {!entry.own && (
+            <div className="mt-4">
+              <CommentForm entryId={entry.id} action={commentAction} />
+            </div>
+          )}
+          <History entry={entry} />
+        </>
+      )}
+    </article>
+  );
+}
+
+const REACTION_NAMES = { like: "按 👍", star: "標 ⭐", comment: "留言" } as const;
+
+/** 回應與評分歷程（AC-7.2） */
+function History({ entry }: { entry: ReviewEntry }) {
+  const { reactions, scores } = entry.history;
+  if (reactions.length === 0 && scores.length === 0) return null;
+  const items = [
+    ...scores.map((s) => ({
+      key: `s${s.id}`,
+      at: s.createdAt,
+      text: `${s.managerName} 評分：${s.oldScore ?? "—"} → ${s.newScore} 分${s.source === "ai_accept" ? "（採用 AI 建議）" : ""}`,
+    })),
+    ...reactions.map((r) => ({
+      key: `r${r.id}`,
+      at: r.createdAt,
+      text: `${r.managerName} ${REACTION_NAMES[r.type]}${r.comment ? `：${r.comment}` : ""}${r.viaEmail ? "（從信件）" : ""}${
+        r.canceledAt ? `（${formatTaipeiDateTime(r.canceledAt)} 已取消）` : ""
+      }`,
+    })),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime());
+  return (
+    <details className="mt-4 text-sm">
+      <summary className="cursor-pointer py-2 font-medium">回應與評分歷程（{items.length}）</summary>
+      <ol className="mt-1 space-y-1 text-zinc-700 dark:text-zinc-300" data-testid="history">
+        {items.map((item) => (
+          <li key={item.key}>
+            <span className="text-zinc-500">{formatTaipeiDateTime(item.at)}</span> {item.text}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}

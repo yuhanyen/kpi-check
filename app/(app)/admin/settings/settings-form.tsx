@@ -78,6 +78,30 @@ export function SettingsForm({ action, initial }: Props) {
         </div>
       </fieldset>
 
+      <fieldset>
+        <legend className="text-lg font-semibold">AI 初評</legend>
+        <p className="mt-1 text-sm text-zinc-500">
+          關閉後不再送出新的初評請求；主管畫面與總集合信不顯示 AI 欄位，亮點候選只列同仁推薦的項目。
+        </p>
+        <div className="mt-2 space-y-1">
+          {[
+            { value: "true", label: "開啟" },
+            { value: "false", label: "關閉" },
+          ].map((option) => (
+            <label key={option.value} className="flex min-h-11 items-center gap-2">
+              <input
+                type="radio"
+                name="aiEnabled"
+                value={option.value}
+                defaultChecked={String(values.aiEnabled) === option.value}
+                className="h-5 w-5"
+              />
+              {option.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
       {state.message && (
         <p
           role={state.saved ? "status" : "alert"}

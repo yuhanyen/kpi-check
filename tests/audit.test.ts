@@ -54,7 +54,7 @@ describe("AC-13.6 修改一位人員、一天行事曆、一項設定", () => {
     await updateUser(id, cleanUserInput({ name: "王小美", email: "mei@example.com", title: "組長", roles: ["staff"] }), adminId);
     await setCalendarDay(adminId, cleanCalendarInput({ date: "2026-12-02", type: "holiday", note: "測試放假" }));
     await updateSettings(adminId, cleanSettingsInput({
-      reminderTime: "17:00", digestTime: "09:00", feedbackTime: "17:30", highlightTime: "16:00", showScoreToStaff: "false",
+      reminderTime: "17:00", digestTime: "09:00", feedbackTime: "17:30", highlightTime: "16:00", showScoreToStaff: "false", aiEnabled: "true",
     }));
 
     const logs = await prisma.auditLog.findMany({ orderBy: { id: "asc" }, skip: since, include: { actor: true } });

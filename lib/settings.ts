@@ -1,5 +1,5 @@
 /**
- * 系統設定（FR-13）：四種信件的寄送時間、分數是否對同仁顯示、單位清單、空泛用語清單。
+ * 系統設定（FR-13）：四種信件的寄送時間、分數是否對同仁顯示、AI 初評開關、單位清單、空泛用語清單。
  * 型別與預設值在 lib/settings-config.ts。每次變更都寫入稽核紀錄（AC-13.6）。
  */
 import { prisma } from "@/lib/db";
@@ -44,6 +44,7 @@ export function cleanSettingsInput(raw: Record<string, unknown>): AppSettings {
     feedbackTime: text(raw.feedbackTime),
     highlightTime: text(raw.highlightTime),
     showScoreToStaff: raw.showScoreToStaff === "true",
+    aiEnabled: raw.aiEnabled === "true",
   };
 }
 

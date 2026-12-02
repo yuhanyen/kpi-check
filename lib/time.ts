@@ -47,6 +47,22 @@ export function todayInTaipei(): string {
   return toTaipeiDateString(now());
 }
 
+/** 台灣時間的時分，格式 HH:MM（排程判斷用）。 */
+export function toTaipeiTimeString(date: Date): string {
+  const get = taipeiParts(date, { hour: "2-digit", minute: "2-digit" });
+  return `${get("hour")}:${get("minute")}`;
+}
+
+/** 台灣日期＋時分轉成時間點，例如 taipeiDateTime("2026-12-02", "16:30")。 */
+export function taipeiDateTime(date: string, time: string): Date {
+  return new Date(`${date}T${time}:00+08:00`);
+}
+
+/** 台灣某日的最後一刻（23:59:59.999）。 */
+export function endOfTaipeiDay(date: string): Date {
+  return new Date(`${date}T23:59:59.999+08:00`);
+}
+
 // ───── 台灣日期字串（YYYY-MM-DD）的計算 ─────
 // 日期字串不帶時區，計算時一律當成 UTC 午夜，避免受伺服器時區影響。
 
@@ -101,6 +117,21 @@ export function addMonths(month: string, months: number): string {
 /** 某月的最後一天，YYYY-MM-DD。 */
 export function lastDayOfMonth(month: string): string {
   return addDays(`${addMonths(month, 1)}-01`, -1);
+}
+
+/** 某日所在週的週一（週一至週日為一週）。 */
+export function startOfWeek(date: string): string {
+  return addDays(date, -((dayOfWeek(date) + 6) % 7));
+}
+
+/** 從 from 起算一年的最後一天，例如 2026-01-01 → 2026-12-31（查詢區間上限，AC-10.5）。 */
+export function oneYearLater(from: string): string {
+  const [y, m, d] = from.split("-").map(Number);
+  // 2/29 往後一年不存在時，以 3/1 的前一天計
+  const target = new Date(Date.UTC(y + 1, m - 1, d));
+  if (target.getUTCMonth() !== m - 1) target.setUTCDate(0);
+  else target.setUTCDate(target.getUTCDate() - 1);
+  return formatDate(target);
 }
 
 export const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];

@@ -8,7 +8,7 @@
 import { TokenPurpose, UserStatus } from "@/generated/prisma/enums";
 import { prisma } from "@/lib/db";
 import { generateToken, hashToken } from "@/lib/auth/token";
-import { sendMail } from "@/lib/mail/send";
+import { sendLoggedMail } from "@/lib/mail/send";
 import { appUrl, loginLinkMail } from "@/lib/mail/templates";
 import { isValidEmail, normalizeEmail } from "@/lib/users";
 import { now } from "@/lib/time";
@@ -29,7 +29,7 @@ async function issueAndSend(user: { id: number; name: string; email: string }): 
     },
   });
   const url = appUrl(`/auth/verify?token=${encodeURIComponent(token)}`);
-  await sendMail(loginLinkMail({ to: user.email, name: user.name, url }));
+  await sendLoggedMail({ type: "login", toUserId: user.id, message: loginLinkMail({ to: user.email, name: user.name, url }) });
 }
 
 export type RequestLinkResult = { ok: true } | { ok: false; error: string };

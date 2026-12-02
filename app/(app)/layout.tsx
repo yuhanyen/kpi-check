@@ -4,25 +4,39 @@ import { logoutAction } from "@/app/auth/actions";
 import { secondaryButtonClass } from "@/components/ui";
 import { Role } from "@/lib/auth/roles";
 import { getCurrentUser } from "@/lib/auth/session";
+import { countUnreadNotifications } from "@/lib/reviews";
 
 /** 登入後各頁共用的版面：上方導覽列依角色顯示連結。 */
 
-const NAV_ITEMS: { role: Role; label: string; href: string }[] = [
-  { role: Role.staff, label: "今日填報", href: "/staff" },
-  { role: Role.staff, label: "請假", href: "/staff/leaves" },
-  { role: Role.manager, label: "主管總覽", href: "/manager" },
-  { role: Role.admin, label: "系統管理", href: "/admin" },
+type NavItem = { roles: Role[] | "all"; label: string; href: string };
+
+const NAV_ITEMS: NavItem[] = [
+  { roles: [Role.staff], label: "每日填報", href: "/staff" },
+  { roles: [Role.staff], label: "我的成果", href: "/staff/results" },
+  { roles: [Role.staff], label: "通知", href: "/staff/notifications" },
+  { roles: [Role.staff], label: "請假", href: "/staff/leaves" },
+  { roles: [Role.manager], label: "填報總覽", href: "/manager" },
+  { roles: [Role.manager, Role.admin], label: "指標", href: "/manager/metrics" },
+  { roles: [Role.admin], label: "系統管理", href: "/admin" },
+  { roles: "all", label: "評分標準", href: "/rubric" },
 ];
 
 async function UserNav() {
   const user = await getCurrentUser();
   if (!user) return null;
+  const unread = user.roles.includes(Role.staff) ? await countUnreadNotifications(user.id) : 0;
+  const items = NAV_ITEMS.filter((item) => item.roles === "all" || item.roles.some((role) => user.roles.includes(role)));
 
   return (
-    <nav aria-label="主選單" className="flex flex-wrap items-center gap-x-5 gap-y-2">
-      {NAV_ITEMS.filter((item) => user.roles.includes(item.role)).map((item) => (
+    <nav aria-label="主選單" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      {items.map((item) => (
         <Link key={item.href} href={item.href} className="py-2 font-medium hover:underline">
           {item.label}
+          {item.href === "/staff/notifications" && unread > 0 && (
+            <span className="ml-1 rounded-full bg-red-600 px-1.5 text-xs text-white" aria-label={`${unread} 則未讀`}>
+              {unread}
+            </span>
+          )}
         </Link>
       ))}
       <span className="text-sm text-zinc-500">{user.name}</span>

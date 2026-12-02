@@ -176,6 +176,7 @@ check("預設寄信時間：催填 16:30、總集合 09:00、回饋 17:30、週�
   inputValue(settings.html, "reminderTime") === "16:30" && inputValue(settings.html, "digestTime") === "09:00" &&
   inputValue(settings.html, "feedbackTime") === "17:30" && inputValue(settings.html, "highlightTime") === "16:00");
 check("預設分數不對同仁顯示（Q-6）", checkedRadio(settings.html, "showScoreToStaff") === "false");
+check("預設開啟 AI 初評", checkedRadio(settings.html, "aiEnabled") === "true");
 const defaults = chipLabels(settings.html);
 check("預設單位清單與附錄 B 一致", defaults.slice(0, 7).join("、") === "件、場、人次、份、萬元、%、小時", defaults.join("、"));
 check("預設空泛用語清單與附錄 B 一致",
@@ -183,7 +184,7 @@ check("預設空泛用語清單與附錄 B 一致",
 
 const settingsFields = () => formWith(settings.html, 'name="reminderTime"');
 const timeForm = (overrides) => {
-  const values = { reminderTime: "16:30", digestTime: "09:00", feedbackTime: "17:30", highlightTime: "16:00", showScoreToStaff: "false", ...overrides };
+  const values = { reminderTime: "16:30", digestTime: "09:00", feedbackTime: "17:30", highlightTime: "16:00", showScoreToStaff: "false", aiEnabled: "true", ...overrides };
   return [...settingsFields(), ...Object.entries(values)];
 };
 const badTime = await admin.post("/admin/settings", timeForm({ reminderTime: "25:00", digestTime: "9:00", highlightTime: "16:3" }));
