@@ -2,13 +2,16 @@
  * 人員資料的規則與存取（FR-2）。
  * 權限檢查由呼叫端（Server Action）負責；這裡只處理資料規則，CLI 指令也會用到。
  * 每次變更都寫入稽核紀錄（AC-13.6）；actorId 為 null 表示系統指令。
+ * Email 唯一（不分大小寫）：email 存小寫，並以 userEmails/{email} 文件在交易中保證不重複。
  */
-import { Prisma } from "@/generated/prisma/client";
-import { UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { allocateIds, C, col, data, db, rows } from "@/lib/db";
+import { UserStatus } from "@/lib/enums";
+import type { UserDoc } from "@/lib/models";
 import { changedFields, writeAudit } from "@/lib/audit";
 import { isRole, ROLES, Role } from "@/lib/auth/roles";
 import { now } from "@/lib/time";
+
+export type { UserDoc };
 
 export type UserInput = {
   name: string;
@@ -76,72 +79,93 @@ function hasErrors(errors: FieldErrors): boolean {
 
 const DUPLICATE_EMAIL = "此 Email 已有人使用";
 
-export function isUniqueViolation(error: unknown): boolean {
-  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
-}
-
 /** 稽核紀錄中顯示的人員名稱。 */
 export function userLabel(user: { name: string; email: string }): string {
   return `${user.name}（${user.email}）`;
 }
 
-/** 稽核紀錄用的欄位快照；角色依固定順序排列，避免順序不同被誤判為變更。 */
-function snapshot(user: { name: string; email: string; unit: string; title: string; roles: Role[] }) {
-  return {
-    name: user.name,
-    email: user.email,
-    unit: user.unit,
-    title: user.title,
-    roles: ROLES.filter((role) => user.roles.includes(role)),
-  };
+/** Email 索引文件（文件 id 不能含「/」，所以編碼）。 */
+const emailRef = (email: string) => col(C.userEmails).doc(encodeURIComponent(email));
+const userRef = (id: number) => col(C.users).doc(String(id));
+
+/** 角色依固定順序排列，避免順序不同被誤判為變更。 */
+function orderedRoles(roles: readonly Role[]): Role[] {
+  return ROLES.filter((role) => roles.includes(role));
 }
+
+/** 稽核紀錄用的欄位快照。 */
+function snapshot(user: { name: string; email: string; unit: string; title: string; roles: readonly Role[] }) {
+  return { name: user.name, email: user.email, unit: user.unit, title: user.title, roles: orderedRoles(user.roles) };
+}
+
+// ───── 讀取 ─────
+
+export async function getUser(id: number): Promise<UserDoc | null> {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  return data<UserDoc>(await userRef(id).get());
+}
+
+export async function findUserByEmail(rawEmail: string): Promise<UserDoc | null> {
+  const email = normalizeEmail(rawEmail);
+  if (!email) return null;
+  const index = await emailRef(email).get();
+  if (!index.exists) return null;
+  return getUser(index.data()!.userId as number);
+}
+
+/** 所有人員（規模 200 人左右，一次讀出）。 */
+export async function listUsers(): Promise<UserDoc[]> {
+  return rows<UserDoc>(await col(C.users).orderBy("id").get());
+}
+
+/** 人員編號 → 姓名（畫面顯示回應者、操作者用）。 */
+export async function userNames(): Promise<Map<number, string>> {
+  return new Map((await listUsers()).map((user) => [user.id, user.name]));
+}
+
+// ───── 新增與修改 ─────
 
 /** 新增人員（AC-2.1、AC-2.3）。 */
 export async function createUser(input: UserInput, actorId: number | null): Promise<UserResult> {
   const errors = validateUserInput(input);
   if (hasErrors(errors)) return { ok: false, errors };
 
-  const existing = await prisma.user.findUnique({ where: { email: input.email } });
-  if (existing) return { ok: false, errors: { email: DUPLICATE_EMAIL } };
-
-  try {
-    const user = await prisma.$transaction(async (tx) => {
-      const created = await tx.user.create({
-        data: {
-          name: input.name,
-          email: input.email,
-          unit: input.unit,
-          title: input.title,
-          activatedAt: now(),
-          roles: { create: input.roles.map((role) => ({ role })) },
-        },
-      });
-      await writeAudit(tx, {
-        actorId,
-        entity: "user",
-        entityId: created.id,
-        targetLabel: userLabel(input),
-        action: "create",
-        after: snapshot(input),
-      });
-      return created;
+  return db().runTransaction(async (tx) => {
+    if ((await tx.get(emailRef(input.email))).exists) {
+      return { ok: false as const, errors: { email: DUPLICATE_EMAIL } };
+    }
+    const [id] = await allocateIds(tx, [C.users]);
+    const current = now();
+    const user: UserDoc = {
+      id,
+      name: input.name,
+      email: input.email,
+      unit: input.unit,
+      title: input.title,
+      status: UserStatus.active,
+      roles: orderedRoles(input.roles),
+      activatedAt: current,
+      createdAt: current,
+      updatedAt: current,
+    };
+    tx.create(userRef(id), user);
+    tx.create(emailRef(input.email), { userId: id });
+    writeAudit(tx, {
+      actorId,
+      entity: "user",
+      entityId: id,
+      targetLabel: userLabel(input),
+      action: "create",
+      after: snapshot(input),
     });
-    return { ok: true, userId: user.id };
-  } catch (error) {
-    if (isUniqueViolation(error)) return { ok: false, errors: { email: DUPLICATE_EMAIL } };
-    throw error;
-  }
+    return { ok: true as const, userId: id };
+  });
 }
 
 /** 除了指定人員以外，還有幾位啟用中的系統管理者。 */
 async function countOtherActiveAdmins(excludeUserId: number): Promise<number> {
-  return prisma.user.count({
-    where: {
-      id: { not: excludeUserId },
-      status: UserStatus.active,
-      roles: { some: { role: Role.admin } },
-    },
-  });
+  const admins = await col(C.users).where("roles", "array-contains", Role.admin).where("status", "==", UserStatus.active).get();
+  return admins.docs.filter((doc) => doc.id !== String(excludeUserId)).length;
 }
 
 const LAST_ADMIN_MESSAGE = "這是最後一位系統管理者，不能停用或移除管理者角色。請先指定另一位系統管理者。";
@@ -151,50 +175,44 @@ export async function updateUser(userId: number, input: UserInput, actorId: numb
   const errors = validateUserInput(input);
   if (hasErrors(errors)) return { ok: false, errors };
 
-  const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: true } });
+  const user = await getUser(userId);
   if (!user) return { ok: false, errors: {}, message: "找不到這位人員" };
 
-  const duplicate = await prisma.user.findFirst({
-    where: { email: input.email, id: { not: userId } },
-  });
-  if (duplicate) return { ok: false, errors: { email: DUPLICATE_EMAIL } };
-
-  const wasAdmin = user.roles.some((r) => r.role === Role.admin);
-  const removingAdmin = wasAdmin && !input.roles.includes(Role.admin);
+  const removingAdmin = user.roles.includes(Role.admin) && !input.roles.includes(Role.admin);
   if (removingAdmin && user.status === UserStatus.active && (await countOtherActiveAdmins(userId)) === 0) {
     return { ok: false, errors: { roles: LAST_ADMIN_MESSAGE } };
   }
 
-  const changes = changedFields(snapshot({ ...user, roles: user.roles.map((r) => r.role) }), snapshot(input));
+  const changes = changedFields(snapshot(user), snapshot(input));
   if (!changes) return { ok: true, userId };
 
-  try {
-    await prisma.$transaction(async (tx) => {
-      await tx.userRole.deleteMany({ where: { userId } });
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          name: input.name,
-          email: input.email,
-          unit: input.unit,
-          title: input.title,
-          roles: { create: input.roles.map((role) => ({ role })) },
-        },
-      });
-      await writeAudit(tx, {
-        actorId,
-        entity: "user",
-        entityId: userId,
-        targetLabel: userLabel(input),
-        action: "update",
-        ...changes,
-      });
+  return db().runTransaction(async (tx) => {
+    const emailChanged = input.email !== user.email;
+    if (emailChanged && (await tx.get(emailRef(input.email))).exists) {
+      return { ok: false as const, errors: { email: DUPLICATE_EMAIL } };
+    }
+    if (emailChanged) {
+      tx.delete(emailRef(user.email));
+      tx.create(emailRef(input.email), { userId });
+    }
+    tx.update(userRef(userId), {
+      name: input.name,
+      email: input.email,
+      unit: input.unit,
+      title: input.title,
+      roles: orderedRoles(input.roles),
+      updatedAt: now(),
     });
-  } catch (error) {
-    if (isUniqueViolation(error)) return { ok: false, errors: { email: DUPLICATE_EMAIL } };
-    throw error;
-  }
-  return { ok: true, userId };
+    writeAudit(tx, {
+      actorId,
+      entity: "user",
+      entityId: userId,
+      targetLabel: userLabel(input),
+      action: "update",
+      ...changes,
+    });
+    return { ok: true as const, userId };
+  });
 }
 
 /**
@@ -206,26 +224,25 @@ export async function setUserStatus(
   status: UserStatus,
   actorId: number | null,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: true } });
+  const user = await getUser(userId);
   if (!user) return { ok: false, message: "找不到這位人員" };
   if (user.status === status) return { ok: true };
 
   const disabling = status === UserStatus.disabled;
-  if (disabling) {
-    const isAdmin = user.roles.some((r) => r.role === Role.admin);
-    if (isAdmin && (await countOtherActiveAdmins(userId)) === 0) {
-      return { ok: false, message: LAST_ADMIN_MESSAGE };
-    }
+  if (disabling && user.roles.includes(Role.admin) && (await countOtherActiveAdmins(userId)) === 0) {
+    return { ok: false, message: LAST_ADMIN_MESSAGE };
   }
 
-  await prisma.$transaction(async (tx) => {
+  await db().runTransaction(async (tx) => {
+    const sessions = disabling ? await tx.get(col(C.sessions).where("userId", "==", userId)) : null;
+    const current = now();
     if (disabling) {
-      await tx.session.deleteMany({ where: { userId } });
-      await tx.user.update({ where: { id: userId }, data: { status } });
+      for (const doc of sessions!.docs) tx.delete(doc.ref);
+      tx.update(userRef(userId), { status, updatedAt: current });
     } else {
-      await tx.user.update({ where: { id: userId }, data: { status, activatedAt: now() } });
+      tx.update(userRef(userId), { status, activatedAt: current, updatedAt: current });
     }
-    await writeAudit(tx, {
+    writeAudit(tx, {
       actorId,
       entity: "user",
       entityId: userId,

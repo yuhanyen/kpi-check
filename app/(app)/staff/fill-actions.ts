@@ -8,7 +8,6 @@
 import { refresh } from "next/cache";
 import { after } from "next/server";
 import type { ActionState } from "@/components/action-form";
-import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth/guard";
 import { checkFillToken } from "@/lib/auth/link-tokens";
 import { Role } from "@/lib/auth/roles";
@@ -20,6 +19,7 @@ import {
   createEntry,
   DayStatusType,
   deleteEntry,
+  getEntry,
   setDayStatus,
   setQuickLeave,
   updateEntry,
@@ -47,7 +47,7 @@ async function resolveFiller(token: string, date: string | null): Promise<Filler
 
 /** 成果所屬日期；不是本人的成果回傳 null（交由資料函式回「找不到」）。 */
 async function entryDate(entryId: number): Promise<string | null> {
-  const entry = await prisma.entry.findUnique({ where: { id: entryId }, select: { workDate: true } });
+  const entry = await getEntry(entryId);
   return entry?.workDate ?? null;
 }
 
@@ -62,7 +62,7 @@ function readEntryForm(formData: FormData): EntryInput {
 }
 
 /** 送出後在背景做 AI 初評，同仁不需等待（AC-11.1）。 */
-function evaluateLater(evaluationId: number | null) {
+function evaluateLater(evaluationId: string | null) {
   if (!evaluationId) return;
   after(async () => {
     try {

@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// 所有資料都由伺服器端（Firebase Admin SDK）存取，Admin SDK 不受這些規則限制。
+// 瀏覽器與其他用戶端一律不得直接讀寫（spec.md 第 7 節：權限檢查在後端執行）。
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

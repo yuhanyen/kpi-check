@@ -5,16 +5,14 @@
  * 3. 亮點候選：上一個工作日被 AI 標為候選或同仁勾選推薦、尚未標 ⭐ 的成果（AI 關閉時只列同仁推薦，AC-11.8）
  * 每筆附 👍、⭐ 動作連結（AC-6.4、AC-6.5）。三段都沒有內容時寄簡短信件（AC-6.6）。
  */
-import type { Prisma } from "@/generated/prisma/client";
-import { AiStatus, ReactionType, UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col, rows } from "@/lib/db";
+import { Role, UserStatus } from "@/lib/enums";
+import type { EntryDoc } from "@/lib/models";
 import { issueActionToken } from "@/lib/auth/link-tokens";
-import { Role } from "@/lib/auth/roles";
-import { previousWorkdays } from "@/lib/calendar";
+import { isWorkday, previousWorkdays } from "@/lib/calendar";
 import {
   consecutiveMissed,
   isFilledIn,
-  isWorkdayIn,
   listStaffUsers,
   loadFillData,
   requirementIn,
@@ -23,86 +21,65 @@ import {
 } from "@/lib/fill-status";
 import { sendLoggedMail } from "@/lib/mail/send";
 import { appUrl, digestMail, type DigestEntry } from "@/lib/mail/templates";
-import { UNRESPONDED_WHERE } from "@/lib/reviews";
 import { getSettings } from "@/lib/settings";
+import { listUsers, userNames } from "@/lib/users";
 import { addDays, formatDateLabel } from "@/lib/time";
 
 export const DIGEST_PENDING_LIMIT = 20;
 
-/** 上一個工作日未填報的同仁與連續未填天數。 */
+/** 上一個工作日未填報的同仁與連續未填天數（連續天數只為未填者讀取較長的歷史）。 */
 export async function missingReport(prevDate: string) {
-  const [data, users] = await Promise.all([
-    loadFillData(addDays(prevDate, -STREAK_LOOKBACK_DAYS), prevDate),
-    listStaffUsers({ activeOnly: true }),
-  ]);
-  return users
-    .filter((user) => requirementIn(data, user, prevDate).required && !isFilledIn(data, user.id, prevDate))
-    .map((user) => ({ userId: user.id, name: user.name, streak: consecutiveMissed(data, user, prevDate) }))
-    .sort((a, b) => a.name.localeCompare(b.name, "zh-TW"));
+  const [data, users] = await Promise.all([loadFillData(prevDate, prevDate), listStaffUsers({ activeOnly: true })]);
+  const missing = users.filter((user) => requirementIn(data, user, prevDate).required && !isFilledIn(data, user.id, prevDate));
+  const report = await Promise.all(
+    missing.map(async (user) => {
+      const history = await loadFillData(addDays(prevDate, -STREAK_LOOKBACK_DAYS), prevDate, [user.id]);
+      return { userId: user.id, name: user.name, streak: consecutiveMissed(history, user, prevDate) };
+    }),
+  );
+  return report.sort((a, b) => a.name.localeCompare(b.name, "zh-TW"));
 }
 
-const entryInclude = {
-  user: { select: { name: true } },
-  aiEvaluations: { where: { isLatest: true, status: AiStatus.done }, select: { suggestedScore: true, isCandidate: true } },
-} satisfies Prisma.EntryInclude;
+const byCreated = (a: EntryDoc, b: EntryDoc) => a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id;
 
 export async function runDigestJob(date: string, scheduledAt: Date): Promise<string> {
-  const exceptionsData = await loadFillData(date, date);
-  if (!isWorkdayIn(exceptionsData, date)) return "非工作日，未寄送";
+  if (!(await isWorkday(date))) return "非工作日，未寄送";
 
   const [prevDate] = await previousWorkdays(date, 1);
   if (!prevDate) return "找不到上一個工作日，未寄送";
 
   const { aiEnabled } = await getSettings();
-  const managers = await prisma.user.findMany({
-    where: { status: UserStatus.active, roles: { some: { role: Role.manager } } },
-    orderBy: { id: "asc" },
-  });
-  const missing = await missingReport(prevDate);
+  const managers = (await listUsers()).filter((user) => user.status === UserStatus.active && user.roles.includes(Role.manager));
+  const [missing, names, unresponded, prevEntries] = await Promise.all([
+    missingReport(prevDate),
+    userNames(),
+    col(C.entries).where("responded", "==", false).get().then((snap) => rows<EntryDoc>(snap).sort(byCreated)),
+    col(C.entries).where("workDate", "==", prevDate).get().then((snap) => rows<EntryDoc>(snap).sort(byCreated)),
+  ]);
 
-  // 亮點候選：上一個工作日、尚未有 ⭐、AI 候選或同仁推薦
-  const candidateWhere: Prisma.EntryWhereInput = {
-    workDate: prevDate,
-    reactions: { none: { type: ReactionType.star, canceledAt: null } },
-    OR: [
-      { recommended: true },
-      ...(aiEnabled ? [{ aiEvaluations: { some: { isLatest: true, status: AiStatus.done, isCandidate: true } } }] : []),
-    ],
-  };
-  const candidateRows = await prisma.entry.findMany({
-    where: candidateWhere,
-    include: entryInclude,
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
+  // 亮點候選：上一個工作日、尚未有 ⭐、同仁推薦或（AI 開啟時）AI 候選
+  const candidateRows = prevEntries.filter((entry) => !entry.starred && (entry.recommended || (aiEnabled && entry.aiCandidate)));
 
   let sent = 0;
   let failed = 0;
   for (const manager of managers) {
-    const pendingWhere: Prisma.EntryWhereInput = { ...UNRESPONDED_WHERE, userId: { not: manager.id } };
-    const [pendingTotal, pendingRows] = await Promise.all([
-      prisma.entry.count({ where: pendingWhere }),
-      prisma.entry.findMany({
-        where: pendingWhere,
-        include: entryInclude,
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-        take: DIGEST_PENDING_LIMIT,
-      }),
-    ]);
+    const pending = unresponded.filter((entry) => entry.userId !== manager.id);
+    const pendingRows = pending.slice(0, DIGEST_PENDING_LIMIT);
     const candidates = candidateRows.filter((entry) => entry.userId !== manager.id);
 
-    const toDigestEntry = async (entry: (typeof pendingRows)[number]): Promise<DigestEntry & { dateLabel: string }> => {
+    const toDigestEntry = async (entry: EntryDoc): Promise<DigestEntry & { dateLabel: string }> => {
       const [likeToken, starToken] = await Promise.all([
         issueActionToken(manager.id, entry.id, "like"),
         issueActionToken(manager.id, entry.id, "star"),
       ]);
       return {
-        userName: entry.user.name,
+        userName: names.get(entry.userId) ?? "",
         workDate: entry.workDate,
         dateLabel: formatDateLabel(entry.workDate),
         content: entry.content,
         quantValue: entry.quantValue,
         quantUnit: entry.quantUnit,
-        aiScore: aiEnabled ? (entry.aiEvaluations[0]?.suggestedScore ?? null) : null,
+        aiScore: aiEnabled ? (entry.ai?.score ?? null) : null,
         likeUrl: appUrl(`/confirm?token=${encodeURIComponent(likeToken)}`),
         starUrl: appUrl(`/confirm?token=${encodeURIComponent(starToken)}`),
       };
@@ -118,7 +95,7 @@ export async function runDigestJob(date: string, scheduledAt: Date): Promise<str
         prevDateLabel: formatDateLabel(prevDate),
         missing,
         streakAlert: STREAK_ALERT_DAYS,
-        pendingTotal,
+        pendingTotal: pending.length,
         pending: await Promise.all(pendingRows.map(toDigestEntry)),
         pendingUrl: appUrl("/manager?status=unresponded"),
         candidates: await Promise.all(candidates.map(toDigestEntry)),

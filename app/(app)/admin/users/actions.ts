@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { UserStatus } from "@/generated/prisma/enums";
+import { UserStatus } from "@/lib/enums";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import { sendLoggedMail } from "@/lib/mail/send";

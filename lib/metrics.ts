@@ -9,8 +9,9 @@
  * 分母為 0 時顯示「—」（AC-12.2）。統計期間的應填日只算到今天。
  * 計算核心是純函式 computeMetrics，方便以手算資料驗證（AC-12.1）。
  */
-import { AiStatus, UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col, rows } from "@/lib/db";
+import { UserStatus } from "@/lib/enums";
+import type { EntryDoc } from "@/lib/models";
 import {
   currentMissedStreak,
   dayStatusIn,
@@ -146,42 +147,40 @@ export function computeMetrics(args: {
   };
 }
 
+/** 同仁填報狀況表的連續未填天數，先用近 30 天判斷，可能更長的人再讀較長的歷史。 */
+const QUICK_LOOKBACK_DAYS = 30;
+
 /** 從資料庫讀出期間內的資料並計算。 */
 export async function getMetrics(from: string, to: string, today = todayInTaipei()): Promise<Metrics> {
-  const loadFrom = [from, addDays(today, -STREAK_LOOKBACK_DAYS)].sort()[0];
+  const loadFrom = [from, addDays(today, -QUICK_LOOKBACK_DAYS)].sort()[0];
   const loadTo = [to, today].sort()[1];
-  const [users, data, rows] = await Promise.all([
+  const [users, data, entryRows] = await Promise.all([
     listStaffUsers(),
     loadFillData(loadFrom, loadTo),
-    prisma.entry.findMany({
-      where: { workDate: { gte: from, lte: to } },
-      select: {
-        userId: true,
-        workDate: true,
-        quantValue: true,
-        createdAt: true,
-        currentScore: true,
-        reactions: { select: { createdAt: true }, orderBy: { createdAt: "asc" }, take: 1 },
-        scoreHistory: { select: { createdAt: true }, orderBy: { createdAt: "asc" }, take: 1 },
-        aiEvaluations: { where: { isLatest: true, status: AiStatus.done }, select: { suggestedScore: true }, take: 1 },
-      },
-    }),
+    col(C.entries).where("workDate", ">=", from).where("workDate", "<=", to).get().then((snap) => rows<EntryDoc>(snap)),
   ]);
 
-  const entries: MetricEntry[] = rows.map((row) => {
-    const times = [row.reactions[0]?.createdAt, row.scoreHistory[0]?.createdAt].filter((t): t is Date => !!t);
-    return {
-      userId: row.userId,
-      workDate: row.workDate,
-      hasQuant: row.quantValue !== null,
-      createdAt: row.createdAt,
-      firstResponseAt: times.length ? new Date(Math.min(...times.map((t) => t.getTime()))) : null,
-      currentScore: row.currentScore,
-      aiScore: row.aiEvaluations[0]?.suggestedScore ?? null,
-    };
-  });
+  const entries: MetricEntry[] = entryRows.map((row) => ({
+    userId: row.userId,
+    workDate: row.workDate,
+    hasQuant: row.quantValue !== null,
+    createdAt: row.createdAt,
+    firstResponseAt: row.firstResponseAt,
+    currentScore: row.currentScore,
+    // 最新一次「完成」的初評；初評尚未完成或失敗時仍以上一次完成的結果計
+    aiScore: row.ai?.score ?? null,
+  }));
 
-  return computeMetrics({ from, to, today, users, data, entries });
+  const metrics = computeMetrics({ from, to, today, users, data, entries });
+
+  // 連續未填天數達到近 30 天上限的人，改用較長的歷史重算
+  const truncated = metrics.statusTable.filter((row) => row.streak > 0 && data.from > addDays(today, -STREAK_LOOKBACK_DAYS));
+  for (const row of truncated) {
+    const user = users.find((u) => u.id === row.userId)!;
+    const history = await loadFillData(addDays(today, -STREAK_LOOKBACK_DAYS), today, [user.id]);
+    row.streak = currentMissedStreak(history, user, today);
+  }
+  return metrics;
 }
 
 /** 百分比顯示；分母為 0 時「—」（AC-12.2）。 */

@@ -2,10 +2,10 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { primaryButtonClass, linkClass } from "@/components/ui";
-import { UserStatus } from "@/generated/prisma/enums";
+import { UserStatus } from "@/lib/enums";
 import { requireRole } from "@/lib/auth/guard";
 import { ROLE_LABELS, ROLES, Role } from "@/lib/auth/roles";
-import { prisma } from "@/lib/db";
+import { listUsers } from "@/lib/users";
 
 export const metadata: Metadata = {
   title: "人員管理｜每日工作成果填報系統",
@@ -14,10 +14,10 @@ export const metadata: Metadata = {
 async function UserTable() {
   await requireRole(Role.admin);
 
-  const users = await prisma.user.findMany({
-    include: { roles: true },
-    orderBy: [{ status: "asc" }, { name: "asc" }],
-  });
+  // 啟用中的在前，再依姓名排序
+  const users = (await listUsers()).sort(
+    (a, b) => Number(a.status !== UserStatus.active) - Number(b.status !== UserStatus.active) || a.name.localeCompare(b.name, "zh-TW"),
+  );
 
   return (
     <>
@@ -45,7 +45,7 @@ async function UserTable() {
           </thead>
           <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
             {users.map((user) => {
-              const roles = ROLES.filter((role) => user.roles.some((r) => r.role === role));
+              const roles = ROLES.filter((role) => user.roles.includes(role));
               const active = user.status === UserStatus.active;
               return (
                 <tr key={user.id} className={active ? "" : "text-zinc-400"}>

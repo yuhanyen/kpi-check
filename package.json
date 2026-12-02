@@ -9,22 +9,19 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "db:migrate": "prisma migrate dev && prisma generate",
-    "db:generate": "prisma generate",
     "mail:test": "tsx scripts/send-test-mail.ts",
-    "postinstall": "prisma generate",
     "create-admin": "tsx scripts/create-admin.ts",
     "worker": "tsx worker/index.ts",
     "job": "tsx scripts/job.ts",
-    "ai:samples": "tsx scripts/ai-samples.ts"
+    "ai:samples": "tsx scripts/ai-samples.ts",
+    "emulators": "node scripts/emulators.mjs",
+    "db:reset": "node scripts/reset-emulator.mjs"
   },
   "dependencies": {
-    "@prisma/adapter-better-sqlite3": "^7.10.1",
-    "@prisma/client": "^7.10.1",
     "dotenv": "^18.0.10",
+    "firebase-admin": "^14.5.1",
     "next": "16.4.6",
     "nodemailer": "^10.6.1",
-    "prisma": "^7.10.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "^0.0.1"

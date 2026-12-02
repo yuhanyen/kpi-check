@@ -4,7 +4,8 @@
  *   每個參數是「日期」或「日期,Email」；輸出 JSON 陣列。
  */
 import "dotenv/config";
-import { prisma } from "@/lib/db";
+import { C, closeDb, col, rows } from "@/lib/db";
+import type { UserDoc } from "@/lib/models";
 import { isWorkday } from "@/lib/calendar";
 import { getFillRequirement } from "@/lib/fill-requirement";
 
@@ -14,7 +15,7 @@ async function main() {
     const [date, email] = arg.split(",");
     const result: Record<string, unknown> = { date, workday: await isWorkday(date) };
     if (email) {
-      const user = await prisma.user.findUnique({ where: { email } });
+      const [user] = rows<UserDoc>(await col(C.users).where("email", "==", email.trim().toLowerCase()).limit(1).get());
       result.email = email;
       result.requirement = user ? await getFillRequirement(user.id, date) : null;
     }
@@ -28,4 +29,4 @@ main()
     console.error(error);
     process.exitCode = 1;
   })
-  .finally(() => prisma.$disconnect());
+  .finally(() => closeDb());

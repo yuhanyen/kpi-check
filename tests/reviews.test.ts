@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C } from "@/lib/db";
+import { UserStatus } from "@/lib/enums";
+import type { EntryDoc, ReactionDoc, ScoreHistoryDoc } from "@/lib/models";
 import { Role } from "@/lib/auth/roles";
 import { staffEntriesOn } from "@/lib/entries";
 import { listOverview, parseOverviewFilter, getReviewDay } from "@/lib/overview";
@@ -15,7 +16,10 @@ import {
 } from "@/lib/reviews";
 import { setUserStatus } from "@/lib/users";
 import { resetClock, setClock } from "@/lib/time";
-import { insertEntry, makeUser, resetDb, taipei } from "./helpers";
+import { all, count, get, insertEntry, makeUser, resetDb, taipei } from "./helpers";
+
+/** 依建立順序（sortKey 字串）排序。 */
+const byId = <T extends { id: string }>(list: T[]): T[] => [...list].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 let staffId: number;
 let managerId: number;
@@ -40,13 +44,13 @@ const filter = (params: Record<string, string> = {}) => parseOverviewFilter(para
 describe("AC-7.2 回應與分數都有紀錄；取消不通知", () => {
   it("👍 可取消；取消保留紀錄且不新增通知", async () => {
     expect(await toggleLike(managerId, entryId)).toEqual({ ok: true, message: "已按 👍" });
-    expect(await prisma.notification.count()).toBe(1);
+    expect(await count(C.notifications)).toBe(1);
     setClock(() => taipei("2026-12-07T11:00"));
     expect(await toggleLike(managerId, entryId)).toEqual({ ok: true, message: "已取消 👍" });
-    const reactions = await prisma.reaction.findMany();
+    const reactions = await all<ReactionDoc>(C.reactions);
     expect(reactions).toHaveLength(1);
     expect(reactions[0]).toMatchObject({ type: "like", managerId, canceledAt: taipei("2026-12-07T11:00") });
-    expect(await prisma.notification.count()).toBe(1);
+    expect(await count(C.notifications)).toBe(1);
     // 取消的回應不出現在同仁的通知列表
     expect(await listNotifications(staffId)).toHaveLength(0);
   });
@@ -62,7 +66,7 @@ describe("AC-7.2 回應與分數都有紀錄；取消不通知", () => {
     await setScore(managerId, entryId, 3);
     setClock(() => taipei("2026-12-08T09:00"));
     await setScore(manager2Id, entryId, 4);
-    const history = await prisma.scoreHistory.findMany({ orderBy: { id: "asc" } });
+    const history = byId(await all<ScoreHistoryDoc>(C.scoreHistory));
     expect(history.map((h) => [h.oldScore, h.newScore, h.managerId, h.source])).toEqual([
       [null, 3, managerId, "manual"],
       [3, 4, manager2Id, "manual"],
@@ -75,7 +79,7 @@ describe("AC-7.4 每筆只有一個目前分數，以最後一次為準", () => 
   it("多位主管評分後，目前分數為最後一次", async () => {
     await setScore(managerId, entryId, 5);
     await setScore(manager2Id, entryId, 2);
-    expect((await prisma.entry.findUniqueOrThrow({ where: { id: entryId } })).currentScore).toBe(2);
+    expect((await get<EntryDoc>(C.entries, entryId)).currentScore).toBe(2);
     expect((await setScore(managerId, entryId, 6)).ok).toBe(false);
   });
 });
@@ -119,7 +123,9 @@ describe("AC-7.1 總覽頁", () => {
   });
 
   it("每頁 50 筆", async () => {
-    for (let i = 0; i < 55; i++) await insertEntry(staffId, "2026-12-04", `成果 ${i}`, { createdAt: new Date(taipei("2026-12-04T08:00").getTime() + i * 1000) });
+    // 同一天最多 3 筆，所以每 3 筆往前一天；送出時間仍依序遞增
+    const dayOf = (i: number) => new Date(Date.UTC(2026, 11, 4 - Math.floor(i / 3))).toISOString().slice(0, 10);
+    for (let i = 0; i < 55; i++) await insertEntry(staffId, dayOf(i), `成果 ${i}`, { createdAt: new Date(taipei("2026-12-04T08:00").getTime() + i * 1000) });
     const page1 = await listOverview(managerId, filter(), true);
     expect(page1).toMatchObject({ total: 56, pageCount: 2, page: 1 });
     expect(page1.entries).toHaveLength(50);
@@ -142,7 +148,8 @@ describe("AC-7.3、AC-8.5 已讀", () => {
     expect((await staffEntriesOn(staffId, "2026-12-07", "2026-12-07", false))[0].read).toBe(false);
     await markDayRead(managerId, staffId, "2026-12-07");
     await markDayRead(managerId, staffId, "2026-12-07");
-    expect(await prisma.entryRead.count()).toBe(1);
+    // 重複開啟只記錄一次
+    expect((await get<EntryDoc>(C.entries, entryId)).readBy).toEqual([managerId]);
     expect((await staffEntriesOn(staffId, "2026-12-07", "2026-12-07", false))[0].read).toBe(true);
     const day = await getReviewDay(managerId, staffId, "2026-12-07", true);
     expect(day!.entries[0].readByMe).toBe(true);
@@ -167,8 +174,10 @@ describe("AC-8.1 同仁的通知列表", () => {
 
 describe("AC-11.3 分數只在主管動作時寫入", () => {
   it("沒有主管動作前，目前分數為空、沒有 ⭐", async () => {
-    const entry = await prisma.entry.findUniqueOrThrow({ where: { id: entryId }, include: { reactions: true } });
+    const entry = await get<EntryDoc>(C.entries, entryId);
     expect(entry.currentScore).toBeNull();
-    expect(entry.reactions).toHaveLength(0);
+    expect(entry.starred).toBe(false);
+    expect(await all<ReactionDoc>(C.reactions, { entryId })).toHaveLength(0);
+    expect(await count(C.scoreHistory, { entryId })).toBe(0);
   });
 });

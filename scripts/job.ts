@@ -18,7 +18,7 @@
  */
 import "dotenv/config";
 import { parseArgs } from "node:util";
-import { prisma } from "@/lib/db";
+import { closeDb } from "@/lib/db";
 import { processAiQueue } from "@/lib/ai/queue";
 import { isJobName, JOBS, runDueJobs, runJob } from "@/lib/jobs";
 import { processMailRetries } from "@/lib/mail/send";
@@ -66,4 +66,4 @@ main()
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;
   })
-  .finally(() => prisma.$disconnect());
+  .finally(() => closeDb());

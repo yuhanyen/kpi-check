@@ -3,10 +3,11 @@
  * 預設週一至週五為工作日；管理者可逐日設定「放假」（平日不上班）或「補班」（週末上班）。
  * 催填、總集合、週亮點、指標等功能都用這裡的判斷，不要各自計算。
  */
-import { CalendarDayType } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col, data, db, rows } from "@/lib/db";
+import { CalendarDayType } from "@/lib/enums";
+import type { CalendarExceptionDoc } from "@/lib/models";
 import { changedFields, writeAudit } from "@/lib/audit";
-import { addDays, dayOfWeek, formatDateLabel, isValidDateString } from "@/lib/time";
+import { addDays, dayOfWeek, formatDateLabel, isValidDateString, now } from "@/lib/time";
 
 export { CalendarDayType };
 
@@ -30,13 +31,12 @@ export function isWorkdayWith(exceptions: CalendarExceptionMap, date: string): b
   return isDefaultWorkday(date);
 }
 
-/** 讀出某段期間（含頭尾）的所有例外。 */
+/** 讀出某段期間（含頭尾）的所有例外。文件 id 即日期字串，以 id 範圍查詢。 */
 export async function getCalendarExceptions(from: string, to: string): Promise<CalendarExceptionMap> {
-  const rows = await prisma.calendarException.findMany({
-    where: { date: { gte: from, lte: to } },
-    orderBy: { date: "asc" },
-  });
-  return new Map(rows.map((row) => [row.date, { type: row.type, note: row.note }]));
+  const docs = rows<CalendarExceptionDoc>(
+    await col(C.calendar).where("date", ">=", from).where("date", "<=", to).orderBy("date").get(),
+  );
+  return new Map(docs.map((row) => [row.date, { type: row.type, note: row.note }]));
 }
 
 /** 某日是否為工作日。 */
@@ -71,6 +71,7 @@ export type CalendarErrors = Partial<Record<keyof CalendarDayInput, string>>;
 export type CalendarResult = { ok: true } | { ok: false; errors: CalendarErrors };
 
 const MAX_NOTE = 30;
+const dayRef = (date: string) => col(C.calendar).doc(date);
 
 export function cleanCalendarInput(raw: { date?: unknown; type?: unknown; note?: unknown }): CalendarDayInput {
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
@@ -100,36 +101,20 @@ export async function setCalendarDay(actorId: number, input: CalendarDayInput): 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   const type = input.type as CalendarDayType;
-  const existing = await prisma.calendarException.findUnique({ where: { date: input.date } });
   const after = { type, note: input.note };
-
-  if (existing) {
-    const changes = changedFields({ type: existing.type, note: existing.note }, after);
-    if (!changes) return { ok: true };
-    await prisma.$transaction(async (tx) => {
-      await tx.calendarException.update({ where: { date: input.date }, data: after });
-      await writeAudit(tx, {
-        actorId,
-        entity: "calendar",
-        entityId: input.date,
-        targetLabel: formatDateLabel(input.date),
-        action: "update",
-        ...changes,
-      });
-    });
-    return { ok: true };
-  }
-
-  await prisma.$transaction(async (tx) => {
-    await tx.calendarException.create({ data: { date: input.date, ...after } });
-    await writeAudit(tx, {
-      actorId,
-      entity: "calendar",
-      entityId: input.date,
-      targetLabel: formatDateLabel(input.date),
-      action: "create",
-      after,
-    });
+  await db().runTransaction(async (tx) => {
+    const existing = data<CalendarExceptionDoc>(await tx.get(dayRef(input.date)));
+    const current = now();
+    if (existing) {
+      const changes = changedFields({ type: existing.type, note: existing.note }, after);
+      if (!changes) return;
+      tx.update(dayRef(input.date), { ...after, updatedAt: current });
+      writeAudit(tx, { actorId, entity: "calendar", entityId: input.date, targetLabel: formatDateLabel(input.date), action: "update", ...changes });
+      return;
+    }
+    const doc: CalendarExceptionDoc = { date: input.date, ...after, createdAt: current, updatedAt: current };
+    tx.create(dayRef(input.date), doc);
+    writeAudit(tx, { actorId, entity: "calendar", entityId: input.date, targetLabel: formatDateLabel(input.date), action: "create", after });
   });
   return { ok: true };
 }
@@ -139,14 +124,12 @@ export async function clearCalendarDay(
   actorId: number,
   date: string,
 ): Promise<{ ok: true } | { ok: false; message: string }> {
-  const existing = isValidDateString(date)
-    ? await prisma.calendarException.findUnique({ where: { date } })
-    : null;
-  if (!existing) return { ok: false, message: "這一天沒有特別設定" };
-
-  await prisma.$transaction(async (tx) => {
-    await tx.calendarException.delete({ where: { date } });
-    await writeAudit(tx, {
+  if (!isValidDateString(date)) return { ok: false, message: "這一天沒有特別設定" };
+  return db().runTransaction(async (tx) => {
+    const existing = data<CalendarExceptionDoc>(await tx.get(dayRef(date)));
+    if (!existing) return { ok: false as const, message: "這一天沒有特別設定" };
+    tx.delete(dayRef(date));
+    writeAudit(tx, {
       actorId,
       entity: "calendar",
       entityId: date,
@@ -154,6 +137,6 @@ export async function clearCalendarDay(
       action: "delete",
       before: { type: existing.type, note: existing.note },
     });
+    return { ok: true as const };
   });
-  return { ok: true };
 }

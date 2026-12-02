@@ -1,13 +1,16 @@
 /**
  * 填報狀況的批次計算（催填信、總集合信、指標、同仁填報狀況表共用）。
  * 「應填」用 lib/fill-requirement.ts 的 evaluateFillRequirement；「已填報」＝當天有成果或選了例行事務／外出出差。
- * 一次讀出整段期間的資料，避免逐人逐日查資料庫。
+ * 一次讀出整段期間的填報摘要（days）、請假與行事曆，避免逐人逐日查資料庫。
  */
-import { DayStatusType, UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col, rows } from "@/lib/db";
+import { DayStatusType, UserStatus } from "@/lib/enums";
+import type { DayDoc } from "@/lib/models";
 import { getCalendarExceptions, isWorkdayWith, type CalendarExceptionMap } from "@/lib/calendar";
 import { evaluateFillRequirement, type FillRequirement } from "@/lib/fill-requirement";
+import { leavesOverlapping } from "@/lib/leaves";
 import { Role } from "@/lib/auth/roles";
+import { listUsers } from "@/lib/users";
 import { addDays } from "@/lib/time";
 
 export type StaffUser = {
@@ -34,34 +37,32 @@ export type FillData = {
 
 const key = (userId: number, date: string) => `${userId}|${date}`;
 
-/** 讀出期間內（含頭尾）判斷填報狀況需要的所有資料。 */
+/** 讀出期間內（含頭尾）判斷填報狀況需要的所有資料；指定 userIds 時只讀這些人。 */
 export async function loadFillData(from: string, to: string, userIds?: number[]): Promise<FillData> {
-  const userFilter = userIds ? { userId: { in: userIds } } : {};
-  const [exceptions, leaveRows, entryRows, statusRows] = await Promise.all([
+  const daysQuery =
+    userIds && userIds.length === 1
+      ? col(C.days).where("userId", "==", userIds[0]).where("workDate", ">=", from).where("workDate", "<=", to)
+      : col(C.days).where("workDate", ">=", from).where("workDate", "<=", to);
+  const [exceptions, leaveRows, dayRows] = await Promise.all([
     getCalendarExceptions(from, to),
-    prisma.leave.findMany({ where: { ...userFilter, startDate: { lte: to }, endDate: { gte: from } } }),
-    prisma.entry.groupBy({
-      by: ["userId", "workDate"],
-      where: { ...userFilter, workDate: { gte: from, lte: to } },
-      _count: { _all: true },
-    }),
-    prisma.dayStatus.findMany({ where: { ...userFilter, workDate: { gte: from, lte: to } } }),
+    leavesOverlapping(from, to),
+    daysQuery.get().then((snap) => rows<DayDoc>(snap)),
   ]);
+  const wanted = userIds ? new Set(userIds) : null;
 
   const leaves = new Map<number, { startDate: string; endDate: string }[]>();
   for (const leave of leaveRows) {
-    const list = leaves.get(leave.userId) ?? [];
-    list.push({ startDate: leave.startDate, endDate: leave.endDate });
-    leaves.set(leave.userId, list);
+    if (wanted && !wanted.has(leave.userId)) continue;
+    leaves.set(leave.userId, [...(leaves.get(leave.userId) ?? []), { startDate: leave.startDate, endDate: leave.endDate }]);
   }
-  return {
-    from,
-    to,
-    exceptions,
-    leaves,
-    entryCounts: new Map(entryRows.map((row) => [key(row.userId, row.workDate), row._count._all])),
-    dayStatuses: new Map(statusRows.map((row) => [key(row.userId, row.workDate), row.status])),
-  };
+  const entryCounts = new Map<string, number>();
+  const dayStatuses = new Map<string, DayStatusType>();
+  for (const day of dayRows) {
+    if (wanted && !wanted.has(day.userId)) continue;
+    if (day.entryCount > 0) entryCounts.set(key(day.userId, day.workDate), day.entryCount);
+    if (day.status) dayStatuses.set(key(day.userId, day.workDate), day.status);
+  }
+  return { from, to, exceptions, leaves, entryCounts, dayStatuses };
 }
 
 export function isWorkdayIn(data: FillData, date: string): boolean {
@@ -94,23 +95,17 @@ export function dayStatusIn(data: FillData, userId: number, date: string): DaySt
 
 /** 所有同仁（含停用者）。 */
 export async function listStaffUsers(options: { activeOnly?: boolean } = {}): Promise<StaffUser[]> {
-  const users = await prisma.user.findMany({
-    where: {
-      roles: { some: { role: Role.staff } },
-      ...(options.activeOnly ? { status: UserStatus.active } : {}),
-    },
-    include: { roles: true },
-    orderBy: { id: "asc" },
-  });
-  return users.map((user) => ({
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    unit: user.unit,
-    status: user.status,
-    activatedAt: user.activatedAt,
-    roles: user.roles.map((r) => r.role),
-  }));
+  return (await listUsers())
+    .filter((user) => user.roles.includes(Role.staff) && (!options.activeOnly || user.status === UserStatus.active))
+    .map((user) => ({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      unit: user.unit,
+      status: user.status,
+      activatedAt: user.activatedAt,
+      roles: user.roles,
+    }));
 }
 
 /** 往回找連續未填天數時最多看幾天 */

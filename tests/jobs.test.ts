@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col } from "@/lib/db";
+import { UserStatus } from "@/lib/enums";
+import type { DayDoc, DevMailDoc, EmailLogDoc, ReactionDoc } from "@/lib/models";
 import { Role } from "@/lib/auth/roles";
 import { setCalendarDay } from "@/lib/calendar";
 import { checkActionToken, checkFillToken, confirmActionToken, issueActionToken } from "@/lib/auth/link-tokens";
 import { enqueueEvaluation, processEvaluation } from "@/lib/ai/queue";
-import { setDayStatus } from "@/lib/entries";
+import { dayRef, setDayStatus } from "@/lib/entries";
 import { adminCreateLeave } from "@/lib/leaves";
 import { dueJobs, runDueJobs, runJob } from "@/lib/jobs";
 import { goodNewsCounts } from "@/lib/jobs/reminder";
@@ -14,7 +15,7 @@ import { addComment, setScore, toggleLike, toggleStar } from "@/lib/reviews";
 import { cleanSettingsInput, getSettings, updateSettings } from "@/lib/settings";
 import { setUserStatus } from "@/lib/users";
 import { resetClock, setClock } from "@/lib/time";
-import { insertEntry, makeUser, resetDb, taipei } from "./helpers";
+import { all, count, insertEntry, makeUser, resetDb, taipei } from "./helpers";
 
 let clock: Date;
 let adminId: number;
@@ -38,7 +39,7 @@ beforeEach(async () => {
 afterEach(() => resetClock());
 
 async function mailsTo(email: string) {
-  return prisma.devMail.findMany({ where: { to: email }, orderBy: { id: "asc" } });
+  return all<DevMailDoc>(C.devMails, { to: email });
 }
 
 async function settingsWith(overrides: Record<string, string>) {
@@ -67,7 +68,7 @@ describe("T6-3 催填信", () => {
   it("AC-5.2 週六（非工作日）不寄", async () => {
     at("2026-12-12T16:30");
     expect(await runJob("reminder")).toMatchObject({ ran: true, summary: "非工作日，未寄送" });
-    expect(await prisma.devMail.count()).toBe(0);
+    expect(await count(C.devMails)).toBe(0);
   });
 
   it("AC-3.1 放假的平日不寄；AC-3.2 補班的週六照寄", async () => {
@@ -92,7 +93,7 @@ describe("T6-3 催填信", () => {
 
     at("2026-12-07T16:30");
     expect((await runJob("reminder")).summary).toBe("寄出 1 封");
-    const mails = await prisma.devMail.findMany();
+    const mails = await all<DevMailDoc>(C.devMails);
     expect(mails.map((m) => m.to)).toEqual(["hua@example.com"]);
   });
 
@@ -107,7 +108,8 @@ describe("T6-3 催填信", () => {
     clock = taipei("2026-12-09T00:00");
     expect((await checkFillToken(token)).status).toBe("expired");
     // 資料庫只存雜湊值
-    expect(await prisma.authToken.count({ where: { tokenHash: token } })).toBe(0);
+    expect((await col(C.authTokens).doc(token).get()).exists).toBe(false);
+    expect(await count(C.authTokens)).toBeGreaterThan(0);
   });
 
   it("AC-5.4 有回饋才顯示好消息，且不顯示 0 筆", async () => {
@@ -137,13 +139,13 @@ describe("T6-4 信件動作連結", () => {
     const token = await issueActionToken(managerId, entryId, "star");
     const check = await checkActionToken(token);
     expect(check).toMatchObject({ status: "valid", action: "star", entry: { id: entryId, userName: "王小美" } });
-    expect(await prisma.reaction.count()).toBe(0);
+    expect(await count(C.reactions)).toBe(0);
 
     expect(await confirmActionToken(token)).toEqual({ ok: true, message: "已標為亮點 ⭐" });
-    expect(await prisma.reaction.findFirstOrThrow()).toMatchObject({ entryId, managerId, type: "star", viaEmail: true });
+    expect((await all<ReactionDoc>(C.reactions))[0]).toMatchObject({ entryId, managerId, type: "star", viaEmail: true });
     // 再按一次不會重複記錄
     expect(await confirmActionToken(token)).toEqual({ ok: true, message: "這筆成果已是亮點 ⭐" });
-    expect(await prisma.reaction.count()).toBe(1);
+    expect(await count(C.reactions)).toBe(1);
   });
 
   it("AC-6.5 7 天有效；只能對指定成果執行指定動作", async () => {
@@ -154,7 +156,7 @@ describe("T6-4 信件動作連結", () => {
     at("2026-12-14T08:59");
     expect((await checkActionToken(token)).status).toBe("valid");
     expect(await confirmActionToken(token)).toMatchObject({ ok: true });
-    const reactions = await prisma.reaction.findMany();
+    const reactions = await all<ReactionDoc>(C.reactions);
     expect(reactions.map((r) => [r.entryId, r.type])).toEqual([[entryId, "like"]]);
     expect(reactions.some((r) => r.entryId === other)).toBe(false);
     at("2026-12-14T09:01");
@@ -198,7 +200,9 @@ describe("T6-5 主管總集合信", () => {
   });
 
   it("AC-6.3 待回應超過 20 筆時顯示總數並附「查看全部」", async () => {
-    for (let i = 0; i < 23; i++) await insertEntry(meiId, "2026-12-07", `成果 ${i}`, { createdAt: new Date(taipei("2026-12-07T10:00").getTime() + i * 1000) });
+    // 同一天最多 3 筆，所以每 3 筆往前一天；送出時間仍依序遞增
+    const dayOf = (i: number) => new Date(Date.UTC(2026, 11, 7 - Math.floor(i / 3))).toISOString().slice(0, 10);
+    for (let i = 0; i < 23; i++) await insertEntry(meiId, dayOf(i), `成果 ${i}`, { createdAt: new Date(taipei("2026-12-07T10:00").getTime() + i * 1000) });
     at("2026-12-08T09:00");
     await runJob("digest");
     const [mail] = await mailsTo("boss@example.com");
@@ -211,7 +215,9 @@ describe("T6-5 主管總集合信", () => {
 
   it("AC-6.6 三段都沒有內容時寄簡短信件；非工作日不寄", async () => {
     const entryId = await insertEntry(meiId, "2026-12-07", "已填");
-    await prisma.dayStatus.create({ data: { userId: huaId, workDate: "2026-12-07", status: "routine", createdAt: taipei("2026-12-07T10:00") } });
+    // 直接寫入當天的填報摘要（快速狀態「例行事務」），不經過填報期限檢查
+    const day: DayDoc = { userId: huaId, workDate: "2026-12-07", entryCount: 0, status: "routine", updatedAt: taipei("2026-12-07T10:00") };
+    await dayRef(huaId, "2026-12-07").set(day);
     await setScore(managerId, entryId, 3);
     at("2026-12-08T09:00");
     await runJob("digest");
@@ -322,7 +328,7 @@ describe("T6-7 週亮點信", () => {
     expect((await runJob("highlight")).summary).toBe("不是本週最後一個工作日，未寄送");
     at("2026-12-11T16:00");
     expect((await runJob("highlight")).summary).toBe("列出 1 筆亮點，寄出 3 封");
-    const recipients = (await prisma.devMail.findMany()).map((m) => m.to).sort();
+    const recipients = (await all<DevMailDoc>(C.devMails)).map((m) => m.to).sort();
     expect(recipients).toEqual(["admin@example.com", "boss@example.com", "mei@example.com"]);
     const [mail] = await mailsTo("mei@example.com");
     expect(mail.html).toContain("完成跨 3 單位資料整合");
@@ -353,8 +359,8 @@ describe("T6-7 週亮點信", () => {
   it("AC-9.3 沒有亮點時不寄，並在寄信紀錄註記", async () => {
     at("2026-12-11T16:00");
     expect((await runJob("highlight")).summary).toBe(NO_HIGHLIGHT_NOTE);
-    expect(await prisma.devMail.count()).toBe(0);
-    expect(await prisma.emailLog.findFirstOrThrow()).toMatchObject({ type: "highlight", status: "skipped", note: "本週無亮點，未寄送" });
+    expect(await count(C.devMails)).toBe(0);
+    expect((await all<EmailLogDoc>(C.emailLogs))[0]).toMatchObject({ type: "highlight", status: "skipped", note: "本週無亮點，未寄送" });
   });
 
   it("AC-9.5 寄出前取消 ⭐ 的成果不列入", async () => {

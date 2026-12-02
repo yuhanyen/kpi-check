@@ -4,7 +4,7 @@
  * MAIL_MODE=dev 時，信件會出現在 http://localhost:3000/dev/mailbox
  */
 import "dotenv/config";
-import { prisma } from "@/lib/db";
+import { closeDb } from "@/lib/db";
 import { sendMail } from "@/lib/mail/send";
 import { formatTaipeiDateTime, now } from "@/lib/time";
 
@@ -30,4 +30,4 @@ main()
     console.error(error);
     process.exitCode = 1;
   })
-  .finally(() => prisma.$disconnect());
+  .finally(() => closeDb());

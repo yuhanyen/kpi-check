@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { C, col } from "@/lib/db";
+import type { AiEvaluationDoc, EntryDoc, ScoreHistoryDoc } from "@/lib/models";
 import { Role } from "@/lib/auth/roles";
 import { createEntry } from "@/lib/entries";
 import { buildGeminiBody, geminiProvider } from "@/lib/ai/gemini";
@@ -21,7 +22,10 @@ import { acceptAiSuggestion } from "@/lib/reviews";
 import { cleanRubricInput, DEFAULT_RUBRIC, saveRubric } from "@/lib/rubric";
 import { cleanSettingsInput, getSettings, updateSettings } from "@/lib/settings";
 import { resetClock, setClock } from "@/lib/time";
-import { entryInput, insertEntry, makeUser, resetDb, taipei } from "./helpers";
+import { all, count, entryInput, get, insertEntry, makeUser, resetDb, taipei } from "./helpers";
+
+const evaluationOf = (id: string) => get<AiEvaluationDoc>(C.aiEvaluations, id);
+const entryOf = (id: number) => get<EntryDoc>(C.entries, id);
 
 let staffId: number;
 let managerId: number;
@@ -35,7 +39,7 @@ beforeEach(async () => {
   adminId = await makeUser("admin@example.com", [Role.admin]);
   managerId = await makeUser("boss@example.com", [Role.manager], "陳主管");
   staffId = await makeUser("mei@example.com", [Role.staff], "王小美");
-  await prisma.user.update({ where: { id: staffId }, data: { unit: "採購科", title: "科員" } });
+  await col(C.users).doc(String(staffId)).update({ unit: "採購科", title: "科員" });
 });
 afterEach(() => {
   resetClock();
@@ -94,19 +98,19 @@ describe("AC-11.1、AC-11.9 送出後排入佇列，初評與主管分數分開�
   it("送出時排入佇列，處理後保存分數、理由、候選、標記、評分標準版本與時間", async () => {
     const created = await createEntry(staffId, "2026-12-07", entryInput("辦理採購說明會，共 120 人次", "3", "場"));
     expect(created.ok && created.evaluationId).toBeTruthy();
-    const evaluationId = created.ok ? created.evaluationId! : 0;
-    expect((await prisma.aiEvaluation.findUniqueOrThrow({ where: { id: evaluationId } })).status).toBe("pending");
+    const evaluationId = created.ok ? created.evaluationId! : "";
+    expect((await evaluationOf(evaluationId)).status).toBe("pending");
 
     advance(1000);
     await processEvaluation(evaluationId);
-    const evaluation = await prisma.aiEvaluation.findUniqueOrThrow({ where: { id: evaluationId }, include: { rubricVersion: true } });
+    const evaluation = await evaluationOf(evaluationId);
     expect(evaluation).toMatchObject({ status: "done", suggestedScore: 4, isCandidate: true, isLatest: true, attempts: 1 });
     expect(evaluation.reason).toBeTruthy();
     expect(JSON.parse(evaluation.flags!)).toEqual([]);
-    expect(evaluation.rubricVersion!.version).toBe(1);
+    expect(evaluation.rubricVersion).toBe(1);
     expect(evaluation.completedAt).toEqual(clock);
     // AI 不會寫入主管分數（AC-11.3）
-    expect((await prisma.entry.findUniqueOrThrow({ where: { id: evaluation.entryId } })).currentScore).toBeNull();
+    expect((await entryOf(evaluation.entryId)).currentScore).toBeNull();
   });
 
   it("修改成果後重新排入，新的初評成為最新", async () => {
@@ -116,7 +120,7 @@ describe("AC-11.1、AC-11.9 送出後排入佇列，初評與主管分數分開�
     const entryId = created.ok ? created.entryId : 0;
     await updateEntry(staffId, entryId, entryInput("完成採購規格書初稿，送簽核", "1", "份"));
     await processAiQueue();
-    const evaluations = await prisma.aiEvaluation.findMany({ where: { entryId }, orderBy: { id: "asc" } });
+    const evaluations = await all<AiEvaluationDoc>(C.aiEvaluations, { entryId });
     expect(evaluations.map((e) => [e.suggestedScore, e.isLatest])).toEqual([
       [1, false],
       [4, true],
@@ -136,7 +140,7 @@ describe("AC-11.5 送給 AI 的資料只含允許的欄位", () => {
 
     const id = await enqueueEvaluation(entryId);
     await processEvaluation(id!);
-    const sent = (await prisma.aiEvaluation.findUniqueOrThrow({ where: { id: id! } })).requestJson!;
+    const sent = (await evaluationOf(id!)).requestJson!;
     for (const secret of ["王小美", "mei@example.com", "採購科", "科員"]) expect(sent).not.toContain(secret);
     expect(JSON.parse(sent).content).toBe("今天的內容");
   });
@@ -147,7 +151,7 @@ describe("AC-11.4 失敗重試 2 次，仍失敗則標示且不影響其他功�
     const entryId = await insertEntry(staffId, "2026-12-07", `會逾時的成果${MOCK_TIMEOUT_MARKER}`);
     const id = (await enqueueEvaluation(entryId))!;
     await processEvaluation(id);
-    let evaluation = await prisma.aiEvaluation.findUniqueOrThrow({ where: { id } });
+    let evaluation = await evaluationOf(id);
     expect(evaluation).toMatchObject({ status: "pending", attempts: 1 });
     expect(evaluation.error).toContain("逾時");
 
@@ -157,7 +161,7 @@ describe("AC-11.4 失敗重試 2 次，仍失敗則標示且不影響其他功�
     await processAiQueue();
     advance(AI_RETRY_DELAY_MS);
     await processAiQueue();
-    evaluation = await prisma.aiEvaluation.findUniqueOrThrow({ where: { id } });
+    evaluation = await evaluationOf(id);
     expect(evaluation).toMatchObject({ status: "failed", attempts: 3, suggestedScore: null });
     // 10 分鐘內完成所有嘗試（AC-11.1）
     expect(evaluation.completedAt!.getTime() - taipei("2026-12-07T10:00").getTime()).toBeLessThan(10 * 60_000);
@@ -174,7 +178,7 @@ describe("AC-11.4 失敗重試 2 次，仍失敗則標示且不影響其他功�
     const entryId = await insertEntry(staffId, "2026-12-07", `格式錯誤${MOCK_INVALID_MARKER}`);
     const id = (await enqueueEvaluation(entryId))!;
     await processEvaluation(id);
-    const evaluation = await prisma.aiEvaluation.findUniqueOrThrow({ where: { id } });
+    const evaluation = await evaluationOf(id);
     expect(evaluation).toMatchObject({ status: "pending", suggestedScore: null, reason: null, isCandidate: null });
     expect(evaluation.error).toContain("回傳格式不正確");
   });
@@ -197,7 +201,7 @@ describe("AC-11.4 失敗重試 2 次，仍失敗則標示且不影響其他功�
     await processAiQueue();
     advance(AI_RETRY_DELAY_MS);
     await processAiQueue();
-    expect(await prisma.aiEvaluation.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "done", attempts: 3, suggestedScore: 3 });
+    expect(await evaluationOf(id)).toMatchObject({ status: "done", attempts: 3, suggestedScore: 3 });
   });
 });
 
@@ -210,8 +214,8 @@ describe("AC-11.2 主管按「同意」", () => {
     expect(overview.entries[0].ai).toMatchObject({ status: "done", suggestedScore: 4, isCandidate: true, flags: [] });
 
     expect(await acceptAiSuggestion(managerId, entryId)).toEqual({ ok: true, message: "已採用 AI 建議：4 分" });
-    expect((await prisma.entry.findUniqueOrThrow({ where: { id: entryId } })).currentScore).toBe(4);
-    expect(await prisma.scoreHistory.findFirstOrThrow()).toMatchObject({ newScore: 4, source: "ai_accept" });
+    expect((await entryOf(entryId)).currentScore).toBe(4);
+    expect((await all<ScoreHistoryDoc>(C.scoreHistory))[0]).toMatchObject({ newScore: 4, source: "ai_accept" });
   });
 
   it("初評尚未完成時不能同意", async () => {
@@ -229,7 +233,7 @@ describe("AC-11.8 關閉 AI 初評", () => {
     const created = await createEntry(staffId, "2026-12-07", entryInput("關閉後送出的成果內容"));
     expect(created.ok && created.evaluationId).toBeNull();
     expect(await processAiQueue()).toBe(0);
-    expect(await prisma.aiEvaluation.count({ where: { status: "done" } })).toBe(0);
+    expect(await count(C.aiEvaluations, { status: "done" })).toBe(0);
     const overview = await listOverview(managerId, parseOverviewFilter({ ai: "vague" }, false), false);
     expect(overview.entries.every((e) => e.ai === null)).toBe(true);
     expect(await requestReevaluation(pendingEntry)).toEqual({ ok: false, message: "AI 初評已關閉" });
@@ -247,8 +251,8 @@ describe("AC-13.3 修改評分標準後，新的初評使用新版本，舊初�
     const second = await insertEntry(staffId, "2026-12-07", "第二筆成果");
     await processEvaluation((await enqueueEvaluation(second))!);
 
-    const versions = await prisma.aiEvaluation.findMany({ include: { rubricVersion: true }, orderBy: { id: "asc" } });
-    expect(versions.map((v) => [v.entryId, v.rubricVersion!.version])).toEqual([
+    const versions = await all<AiEvaluationDoc>(C.aiEvaluations);
+    expect(versions.map((v) => [v.entryId, v.rubricVersion])).toEqual([
       [first, 1],
       [second, 2],
     ]);

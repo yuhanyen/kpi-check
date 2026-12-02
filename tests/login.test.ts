@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { C, col } from "@/lib/db";
+import { listDevMails } from "@/lib/mail/send";
 import { Role } from "@/lib/auth/roles";
 import {
   consumeLoginToken,
@@ -10,7 +11,7 @@ import {
 import { hashToken } from "@/lib/auth/token";
 import { cleanUserInput, createUser, setUserStatus } from "@/lib/users";
 import { resetClock, setClock } from "@/lib/time";
-import { resetDb } from "./helpers";
+import { count, resetDb } from "./helpers";
 
 const T0 = new Date("2026-12-01T01:00:00Z");
 
@@ -22,7 +23,7 @@ async function createStaff(email = "ming@example.com") {
 
 /** 從開發信箱最新一封信取出登入連結的 token */
 async function latestToken(): Promise<string> {
-  const mail = await prisma.devMail.findFirstOrThrow({ orderBy: { id: "desc" } });
+  const [mail] = await listDevMails(1);
   const match = mail.html.match(/\/auth\/verify\?token=([A-Za-z0-9_-]+)/);
   if (!match) throw new Error("信中找不到登入連結");
   return match[1];
@@ -38,7 +39,7 @@ describe("申請登入連結（AC-1.1、AC-1.2）", () => {
   it("啟用中的人員收到登入信（Email 不分大小寫）", async () => {
     await createStaff();
     expect(await requestLoginLink("  MING@example.com ")).toEqual({ ok: true });
-    const mails = await prisma.devMail.findMany();
+    const mails = await listDevMails();
     expect(mails).toHaveLength(1);
     expect(mails[0].to).toBe("ming@example.com");
     expect(mails[0].subject).toContain("登入連結");
@@ -46,14 +47,14 @@ describe("申請登入連結（AC-1.1、AC-1.2）", () => {
 
   it("不存在的 Email：回傳相同結果，但不寄信", async () => {
     expect(await requestLoginLink("nobody@example.com")).toEqual({ ok: true });
-    expect(await prisma.devMail.count()).toBe(0);
+    expect(await count(C.devMails)).toBe(0);
   });
 
   it("已停用的 Email：回傳相同結果，但不寄信", async () => {
     const id = await createStaff();
     await setUserStatus(id, "disabled", null);
     expect(await requestLoginLink("ming@example.com")).toEqual({ ok: true });
-    expect(await prisma.devMail.count()).toBe(0);
+    expect(await count(C.devMails)).toBe(0);
   });
 
   it("Email 格式錯誤時提示", async () => {
@@ -64,9 +65,9 @@ describe("申請登入連結（AC-1.1、AC-1.2）", () => {
     await createStaff();
     await requestLoginLink("ming@example.com");
     const token = await latestToken();
-    const record = await prisma.authToken.findFirstOrThrow();
-    expect(record.tokenHash).not.toBe(token);
-    expect(record.tokenHash).toBe(hashToken(token));
+    expect(await count(C.authTokens)).toBe(1);
+    expect((await col(C.authTokens).doc(token).get()).exists).toBe(false);
+    expect((await col(C.authTokens).doc(hashToken(token)).get()).exists).toBe(true);
   });
 });
 
@@ -106,13 +107,13 @@ describe("登入連結只能使用一次、15 分鐘內有效（AC-1.1、AC-1.3�
     const newToken = await latestToken();
     expect(newToken).not.toBe(oldToken);
     expect(await inspectLoginToken(newToken)).toBe("valid");
-    expect(await prisma.devMail.count()).toBe(2);
+    expect(await count(C.devMails)).toBe(2);
   });
 
   it("亂打的 token 視為無效，也不會寄信", async () => {
     expect(await inspectLoginToken("not-a-real-token")).toBe("invalid");
     await resendFromToken("not-a-real-token");
-    expect(await prisma.devMail.count()).toBe(0);
+    expect(await count(C.devMails)).toBe(0);
   });
 
   it("帳號停用後，未使用的連結也不能登入", async () => {

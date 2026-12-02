@@ -1,17 +1,18 @@
 /**
  * 評分標準（FR-7、FR-13）。每次儲存都新增一個版本並保留舊版本（AC-13.3）；
  * 所有角色都看最新版本（AC-7.5）；AI 初評記錄使用的版本號（AC-11.9）。
+ * 版本號即文件 id，以 create() 寫入：兩人同時儲存時只有一個會成功。
  */
-import { prisma } from "@/lib/db";
+import { C, col, db, rows } from "@/lib/db";
+import type { RubricVersionDoc } from "@/lib/models";
 import { changedFields, writeAudit, type AuditValues } from "@/lib/audit";
-import { isUniqueViolation } from "@/lib/users";
+import { getUser } from "@/lib/users";
 import { now } from "@/lib/time";
 import { DEFAULT_RUBRIC, MAX_RUBRIC_TEXT, RUBRIC_SCORES, type RubricLevel } from "@/lib/rubric-config";
 
 export * from "@/lib/rubric-config";
 
 export type RubricVersionView = {
-  id: number;
   version: number;
   levels: RubricLevel[];
   createdAt: Date;
@@ -25,32 +26,34 @@ function parseLevels(content: string): RubricLevel[] {
   );
 }
 
+const versionRef = (version: number) => col(C.rubricVersions).doc(String(version));
+
 /** 第一次讀取時建立第 1 版（附錄 A）。 */
 async function ensureDefaultRubric(): Promise<void> {
-  if (await prisma.rubricVersion.findFirst({ select: { id: true } })) return;
+  if ((await versionRef(1).get()).exists) return;
   try {
-    await prisma.rubricVersion.create({
-      data: { version: 1, content: JSON.stringify(DEFAULT_RUBRIC), createdById: null, createdAt: now() },
-    });
+    const doc: RubricVersionDoc = { version: 1, content: JSON.stringify(DEFAULT_RUBRIC), createdById: null, createdAt: now() };
+    await versionRef(1).create(doc);
   } catch (error) {
-    // 兩個請求同時建立時，後到的會撞到版本號唯一鍵，略過即可
-    if (!isUniqueViolation(error)) throw error;
+    // 兩個請求同時建立時，後到的會撞到已存在的文件，略過即可
+    if ((error as { code?: number }).code !== 6) throw error;
   }
 }
 
 export async function getLatestRubric(): Promise<RubricVersionView> {
   await ensureDefaultRubric();
-  const latest = await prisma.rubricVersion.findFirstOrThrow({ orderBy: { version: "desc" } });
-  const creator = latest.createdById
-    ? await prisma.user.findUnique({ where: { id: latest.createdById }, select: { name: true } })
-    : null;
+  const [latest] = rows<RubricVersionDoc>(await col(C.rubricVersions).orderBy("version", "desc").limit(1).get());
+  const creator = latest.createdById ? await getUser(latest.createdById) : null;
   return {
-    id: latest.id,
     version: latest.version,
     levels: parseLevels(latest.content),
     createdAt: latest.createdAt,
     createdByName: creator?.name ?? null,
   };
+}
+
+export async function countRubricVersions(): Promise<number> {
+  return (await col(C.rubricVersions).count().get()).data().count;
 }
 
 export type RubricErrors = Record<string, string>;
@@ -97,18 +100,10 @@ export async function saveRubric(
   if (!changes) return { ok: true, version: null };
 
   const version = latest.version + 1;
-  await prisma.$transaction(async (tx) => {
-    await tx.rubricVersion.create({
-      data: { version, content: JSON.stringify(levels), createdById: actorId, createdAt: now() },
-    });
-    await writeAudit(tx, {
-      actorId,
-      entity: "rubric",
-      entityId: version,
-      targetLabel: `評分標準第 ${version} 版`,
-      action: "update",
-      ...changes,
-    });
+  await db().runTransaction(async (tx) => {
+    const doc: RubricVersionDoc = { version, content: JSON.stringify(levels), createdById: actorId, createdAt: now() };
+    tx.create(versionRef(version), doc);
+    writeAudit(tx, { actorId, entity: "rubric", entityId: version, targetLabel: `評分標準第 ${version} 版`, action: "update", ...changes });
   });
   return { ok: true, version };
 }

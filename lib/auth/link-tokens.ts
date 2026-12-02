@@ -4,38 +4,38 @@
  * - 信件動作連結（總集合信，AC-6.4、AC-6.5）：只能對指定成果執行指定動作（👍 或 ⭐），7 天有效；
  *   開啟連結只顯示確認頁，按「確認」才記錄。
  */
-import { Role, TokenPurpose, UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col, data } from "@/lib/db";
+import { Role, TokenPurpose, UserStatus } from "@/lib/enums";
+import type { AuthTokenDoc, EntryDoc } from "@/lib/models";
 import { generateToken, hashToken } from "@/lib/auth/token";
 import { ensureReaction, type ReviewResult } from "@/lib/reviews";
+import { getUser } from "@/lib/users";
 import { addDays, endOfTaipeiDay, isValidDateString, now } from "@/lib/time";
 
 export const ACTION_TOKEN_DAYS = 7;
 export type LinkAction = "like" | "star";
 
+const tokenRef = (token: string) => col(C.authTokens).doc(hashToken(token));
+
 async function findToken(token: string, purpose: TokenPurpose) {
   if (!token || token.length > 100) return null;
-  const record = await prisma.authToken.findUnique({
-    where: { tokenHash: hashToken(token) },
-    include: { user: { include: { roles: true } } },
-  });
-  return record && record.purpose === purpose ? record : null;
+  const record = data<AuthTokenDoc>(await tokenRef(token).get());
+  if (!record || record.purpose !== purpose) return null;
+  const user = await getUser(record.userId);
+  return user ? { record, user } : null;
+}
+
+async function issue(userId: number, purpose: TokenPurpose, target: object, expiresAt: Date): Promise<string> {
+  const token = generateToken();
+  const record: AuthTokenDoc = { userId, purpose, target: JSON.stringify(target), expiresAt, usedAt: null, createdAt: now() };
+  await tokenRef(token).create(record);
+  return token;
 }
 
 // ───── 免登入填報連結 ─────
 
 export async function issueFillToken(userId: number, date: string): Promise<string> {
-  const token = generateToken();
-  await prisma.authToken.create({
-    data: {
-      userId,
-      purpose: TokenPurpose.fill,
-      tokenHash: hashToken(token),
-      target: JSON.stringify({ date }),
-      expiresAt: endOfTaipeiDay(addDays(date, 1)),
-    },
-  });
-  return token;
+  return issue(userId, TokenPurpose.fill, { date }, endOfTaipeiDay(addDays(date, 1)));
 }
 
 export type FillTokenCheck =
@@ -44,10 +44,10 @@ export type FillTokenCheck =
 
 /** 檢查免登入填報連結。每次開啟頁面與送出表單都要重新檢查。 */
 export async function checkFillToken(token: string): Promise<FillTokenCheck> {
-  const record = await findToken(token, TokenPurpose.fill);
-  if (!record) return { status: "invalid" };
-  const { user } = record;
-  if (user.status !== UserStatus.active || !user.roles.some((r) => r.role === Role.staff)) return { status: "invalid" };
+  const found = await findToken(token, TokenPurpose.fill);
+  if (!found) return { status: "invalid" };
+  const { record, user } = found;
+  if (user.status !== UserStatus.active || !user.roles.includes(Role.staff)) return { status: "invalid" };
   const date = (JSON.parse(record.target ?? "{}") as { date?: string }).date;
   if (!date || !isValidDateString(date)) return { status: "invalid" };
   if (record.expiresAt <= now()) return { status: "expired" };
@@ -57,17 +57,7 @@ export async function checkFillToken(token: string): Promise<FillTokenCheck> {
 // ───── 信件動作連結 ─────
 
 export async function issueActionToken(managerId: number, entryId: number, action: LinkAction): Promise<string> {
-  const token = generateToken();
-  await prisma.authToken.create({
-    data: {
-      userId: managerId,
-      purpose: TokenPurpose.action,
-      tokenHash: hashToken(token),
-      target: JSON.stringify({ entryId, action }),
-      expiresAt: new Date(now().getTime() + ACTION_TOKEN_DAYS * 24 * 60 * 60 * 1000),
-    },
-  });
-  return token;
+  return issue(managerId, TokenPurpose.action, { entryId, action }, new Date(now().getTime() + ACTION_TOKEN_DAYS * 24 * 60 * 60 * 1000));
 }
 
 export type ActionTokenCheck =
@@ -81,19 +71,17 @@ export type ActionTokenCheck =
 
 /** 檢查信件動作連結（確認頁用，不記錄任何回應）。 */
 export async function checkActionToken(token: string): Promise<ActionTokenCheck> {
-  const record = await findToken(token, TokenPurpose.action);
-  if (!record) return { status: "invalid" };
-  const { user } = record;
-  if (user.status !== UserStatus.active || !user.roles.some((r) => r.role === Role.manager)) return { status: "invalid" };
+  const found = await findToken(token, TokenPurpose.action);
+  if (!found) return { status: "invalid" };
+  const { record, user } = found;
+  if (user.status !== UserStatus.active || !user.roles.includes(Role.manager)) return { status: "invalid" };
   const target = JSON.parse(record.target ?? "{}") as { entryId?: number; action?: string };
   if (!target.entryId || (target.action !== "like" && target.action !== "star")) return { status: "invalid" };
   if (record.expiresAt <= now()) return { status: "expired" };
 
-  const entry = await prisma.entry.findUnique({
-    where: { id: target.entryId },
-    include: { user: { select: { name: true } } },
-  });
+  const entry = data<EntryDoc>(await col(C.entries).doc(String(target.entryId)).get());
   if (!entry) return { status: "invalid" };
+  const owner = await getUser(entry.userId);
   return {
     status: record.usedAt ? "used" : "valid",
     managerId: user.id,
@@ -104,7 +92,7 @@ export async function checkActionToken(token: string): Promise<ActionTokenCheck>
       content: entry.content,
       quantValue: entry.quantValue,
       quantUnit: entry.quantUnit,
-      userName: entry.user.name,
+      userName: owner?.name ?? "",
     },
   };
 }
@@ -114,11 +102,8 @@ export async function confirmActionToken(token: string): Promise<ReviewResult | 
   const check = await checkActionToken(token);
   if (!("entry" in check)) return { ok: false, message: "連結已失效", expired: true };
   const result = await ensureReaction(check.managerId, check.entry.id, check.action);
-  if (result.ok) {
-    await prisma.authToken.updateMany({
-      where: { tokenHash: hashToken(token), usedAt: null },
-      data: { usedAt: now() },
-    });
+  if (result.ok && check.status === "valid") {
+    await tokenRef(token).update({ usedAt: now() });
   }
   return result;
 }

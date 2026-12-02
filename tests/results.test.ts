@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { C } from "@/lib/db";
 import { Role } from "@/lib/auth/roles";
 import { addComment, markDayRead, setScore, toggleLike, toggleStar } from "@/lib/reviews";
 import { csvColumns, getResults, resultsCsv, validateRange } from "@/lib/results";
 import { resetClock, setClock } from "@/lib/time";
-import { insertEntry, makeUser, resetDb, taipei } from "./helpers";
+import { count, insertEntry, makeUser, resetDb, taipei } from "./helpers";
 
 let meiId: number;
 let huaId: number;
@@ -90,6 +90,6 @@ describe("AC-10.3、AC-8.4、AC-8.6 CSV 匯出", () => {
     const shown = await getResults(meiId, { from: "2026-12-01", to: "2026-12-07" }, true);
     expect(csvColumns(true)).toContain("分數");
     expect(resultsCsv(shown.entries, true)).toContain(",4,已讀");
-    expect(await prisma.entry.count()).toBe(2);
+    expect(await count(C.entries)).toBe(2);
   });
 });

@@ -4,8 +4,8 @@
  * 用 job_runs 記錄「工作＋日期」，同一工作同一天只跑一次，避免重複寄送。
  * 所有日期與時間都取自可替換的時鐘 now()，指定日期執行指令（scripts/job.ts）靠它模擬任一時間。
  */
-import { prisma } from "@/lib/db";
-import { isUniqueViolation } from "@/lib/users";
+import { C, col, isAlreadyExists, rows } from "@/lib/db";
+import type { JobRunDoc } from "@/lib/models";
 import { processAiQueue } from "@/lib/ai/queue";
 import { processMailRetries } from "@/lib/mail/send";
 import { getSettings, type MailTimeKey } from "@/lib/settings";
@@ -40,18 +40,14 @@ export async function runJob(job: JobName, options: { force?: boolean } = {}): P
   const settings = await getSettings();
   const scheduledAt = taipeiDateTime(date, settings[JOBS[job].timeKey]);
 
+  const ref = col(C.jobRuns).doc(`${job}_${date}`);
+  const run: JobRunDoc = { job, runDate: date, startedAt: current, finishedAt: null, summary: null };
   try {
-    if (options.force) {
-      await prisma.jobRun.upsert({
-        where: { job_runDate: { job, runDate: date } },
-        create: { job, runDate: date, startedAt: current },
-        update: { startedAt: current, finishedAt: null, summary: null },
-      });
-    } else {
-      await prisma.jobRun.create({ data: { job, runDate: date, startedAt: current } });
-    }
+    // create() 遇到同一工作同一天已存在時失敗，確保只執行一次
+    if (options.force) await ref.set(run);
+    else await ref.create(run);
   } catch (error) {
-    if (isUniqueViolation(error)) return { job, date, ran: false, summary: "今天已執行過" };
+    if (isAlreadyExists(error)) return { job, date, ran: false, summary: "今天已執行過" };
     throw error;
   }
 
@@ -62,10 +58,7 @@ export async function runJob(job: JobName, options: { force?: boolean } = {}): P
     summary = `執行失敗：${error instanceof Error ? error.message : String(error)}`.slice(0, 300);
     console.error(`[排程] ${JOBS[job].label} 執行失敗`, error);
   }
-  await prisma.jobRun.update({
-    where: { job_runDate: { job, runDate: date } },
-    data: { finishedAt: now(), summary },
-  });
+  await ref.update({ finishedAt: now(), summary });
   return { job, date, ran: true, summary };
 }
 
@@ -75,7 +68,7 @@ export async function dueJobs(): Promise<JobName[]> {
   const date = toTaipeiDateString(current);
   const time = toTaipeiTimeString(current);
   const settings = await getSettings();
-  const done = await prisma.jobRun.findMany({ where: { runDate: date }, select: { job: true } });
+  const done = rows<JobRunDoc>(await col(C.jobRuns).where("runDate", "==", date).get());
   const doneSet = new Set(done.map((d) => d.job));
   return (Object.keys(JOBS) as JobName[]).filter((job) => time >= settings[JOBS[job].timeKey] && !doneSet.has(job));
 }

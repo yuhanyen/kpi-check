@@ -7,37 +7,43 @@
  *   reactions <成果編號> 該筆成果的回應筆數（AC-6.4）
  */
 import "dotenv/config";
-import { prisma } from "@/lib/db";
+import { C, closeDb, col, rows } from "@/lib/db";
+import type { AiEvaluationDoc } from "@/lib/models";
 import { hashToken } from "@/lib/auth/token";
+
+const size = async (query: FirebaseFirestore.Query) => (await query.count().get()).data().count;
+/** authTokens 以雜湊值為文件 id */
+const tokenExists = async (id: string) => (id && !id.includes("/") ? ((await col(C.authTokens).doc(id).get()).exists ? 1 : 0) : 0);
 
 async function main() {
   const [query, arg] = process.argv.slice(2);
   let result: unknown;
   if (query === "ai") {
-    const evaluation = await prisma.aiEvaluation.findFirst({
-      where: { entryId: Number(arg) },
-      orderBy: { id: "desc" },
-      include: { rubricVersion: { select: { version: true } } },
-    });
-    result = evaluation && {
-      status: evaluation.status,
-      attempts: evaluation.attempts,
-      rubricVersion: evaluation.rubricVersion?.version ?? null,
-      request: evaluation.requestJson ? JSON.parse(evaluation.requestJson) : null,
-    };
+    const evaluations = rows<AiEvaluationDoc>(await col(C.aiEvaluations).where("entryId", "==", Number(arg)).get());
+    const evaluation = evaluations.sort((a, b) => a.id.localeCompare(b.id)).at(-1);
+    result = evaluation
+      ? {
+          status: evaluation.status,
+          attempts: evaluation.attempts,
+          rubricVersion: evaluation.rubricVersion ?? null,
+          request: evaluation.requestJson ? JSON.parse(evaluation.requestJson) : null,
+        }
+      : null;
   } else if (query === "rubric-versions") {
-    result = await prisma.rubricVersion.count();
+    result = await size(col(C.rubricVersions));
   } else if (query === "token") {
-    result = {
-      raw: await prisma.authToken.count({ where: { tokenHash: arg } }),
-      hashed: await prisma.authToken.count({ where: { tokenHash: hashToken(arg) } }),
-    };
+    result = { raw: await tokenExists(arg), hashed: await tokenExists(hashToken(arg)) };
   } else if (query === "reactions") {
-    result = await prisma.reaction.count({ where: { entryId: Number(arg) } });
+    result = await size(col(C.reactions).where("entryId", "==", Number(arg)));
   } else {
     throw new Error(`不認識的查詢：${query}`);
   }
   console.log(JSON.stringify(result));
 }
 
-main().finally(() => prisma.$disconnect());
+main()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(() => closeDb());

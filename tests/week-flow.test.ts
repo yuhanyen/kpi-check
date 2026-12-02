@@ -10,7 +10,8 @@
  * - 情境四：管理者新增同仁並寄歡迎信，設定下個月的國定假日與補班日，系統自動調整寄信
  */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { C } from "@/lib/db";
+import type { AiEvaluationDoc, DevMailDoc, EntryDoc } from "@/lib/models";
 import { Role } from "@/lib/auth/roles";
 import { checkActionToken, checkFillToken, confirmActionToken } from "@/lib/auth/link-tokens";
 import { setCalendarDay } from "@/lib/calendar";
@@ -25,14 +26,17 @@ import { acceptAiSuggestion, setScore, toggleLike, toggleStar } from "@/lib/revi
 import { listItems } from "@/lib/settings";
 import { cleanUserInput, createUser } from "@/lib/users";
 import { resetClock, setClock } from "@/lib/time";
-import { entryInput, insertEntry, makeUser, resetDb, taipei } from "./helpers";
+import { all, count, entryInput, insertEntry, makeUser, resetDb, taipei } from "./helpers";
 
 let clock: Date;
 const at = (local: string) => {
   clock = taipei(local);
 };
-const mailTo = async (email: string, subject: string) =>
-  (await prisma.devMail.findMany({ where: { to: email, subject: { contains: subject } }, orderBy: { id: "desc" } }))[0];
+/** 寄給某人、主旨含指定文字的最新一封信（開發信箱）；沒有時為 undefined。 */
+const mailTo = async (email: string, subject: string): Promise<DevMailDoc> =>
+  (await all<DevMailDoc>(C.devMails, { to: email }))
+    .filter((mail) => mail.subject.includes(subject))
+    .sort((a, b) => (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))[0];
 
 let adminId: number;
 let bossId: number;
@@ -78,7 +82,7 @@ beforeAll(async () => {
   await insertEntry(fangId, "2026-12-14", "方小芳辦理新人訓練", { quantValue: 2, quantUnit: "場", recommended: true });
   await insertEntry(linId, "2026-12-14", "林小華週一的成果");
   // 已有的成果都先完成 AI 初評
-  for (const entry of await prisma.entry.findMany({ select: { id: true } })) await enqueueEvaluation(entry.id);
+  for (const entry of await all<EntryDoc>(C.entries)) await enqueueEvaluation(entry.id);
   await processAiQueue();
 });
 afterEach(() => undefined);
@@ -142,22 +146,26 @@ describe("情境二：主管每天早上十分鐘處理完（12/15 週二）", (
     const index = candidates.indexOf("辦理採購說明會");
     const starToken = decodeURIComponent([...candidates.slice(index).matchAll(/\/confirm\?token=([^"&]+)/g)][1][1]);
     expect(await checkActionToken(starToken)).toMatchObject({ status: "valid", action: "star", entry: { id: meiTalkId } });
-    expect(await prisma.reaction.count({ where: { entryId: meiTalkId } })).toBe(0);
+    expect(await count(C.reactions, { entryId: meiTalkId })).toBe(0);
     expect(await confirmActionToken(starToken)).toEqual({ ok: true, message: "已標為亮點 ⭐" });
   });
 
   it("進系統逐筆查看 AI 建議，同意 10 筆、修改 2 筆", async () => {
     at("2026-12-15T09:10");
-    const pending = await prisma.entry.findMany({
-      where: { reactions: { none: {} }, scoreHistory: { none: {} } },
-      include: { aiEvaluations: { where: { isLatest: true } } },
-      orderBy: { createdAt: "asc" },
-    });
+    // 沒有任何回應與評分紀錄的成果（成果上的 responded 欄位），依送出時間由舊到新
+    const pending = (await all<EntryDoc>(C.entries, { responded: false })).sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id,
+    );
     expect(pending).toHaveLength(11); // 12 筆中，⭐ 的那筆已回應
-    const all = [meiTalkId, ...pending.map((p) => p.id)];
-    for (const id of all.slice(0, 10)) expect((await acceptAiSuggestion(bossId, id)).ok).toBe(true);
-    for (const id of all.slice(10)) {
-      const ai = (await prisma.aiEvaluation.findFirstOrThrow({ where: { entryId: id, isLatest: true } })).suggestedScore!;
+    for (const entry of pending) {
+      expect(await count(C.reactions, { entryId: entry.id })).toBe(0);
+      expect(await count(C.scoreHistory, { entryId: entry.id })).toBe(0);
+    }
+    const ids = [meiTalkId, ...pending.map((p) => p.id)];
+    for (const id of ids.slice(0, 10)) expect((await acceptAiSuggestion(bossId, id)).ok).toBe(true);
+    for (const id of ids.slice(10)) {
+      const [latest] = await all<AiEvaluationDoc>(C.aiEvaluations, { entryId: id, isLatest: true });
+      const ai = latest.suggestedScore!;
       expect((await setScore(bossId, id, ai === 5 ? 4 : ai + 1)).ok).toBe(true);
     }
     // 另有上週 2 筆主管自行評的 4 分與 AI 不同，所以一致率為 10 / 14

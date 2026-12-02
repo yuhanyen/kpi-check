@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { C, col, db } from "@/lib/db";
 import { Role } from "@/lib/auth/roles";
 import { setCalendarDay } from "@/lib/calendar";
 import {
@@ -22,7 +22,15 @@ import { getFillRequirement } from "@/lib/fill-requirement";
 import { addListItem, listItems, removeListItem } from "@/lib/settings";
 import { setScore } from "@/lib/reviews";
 import { resetClock, setClock } from "@/lib/time";
-import { entryInput, makeUser, resetDb, taipei } from "./helpers";
+import { count, entryInput, makeUser, resetDb, taipei } from "./helpers";
+
+/** 更新某集合的所有文件（測試準備資料用）。 */
+async function patchAll(collection: string, fields: Record<string, unknown>): Promise<void> {
+  const snaps = await col(collection).get();
+  const batch = db().batch();
+  for (const doc of snaps.docs) batch.update(doc.ref, fields);
+  await batch.commit();
+}
 
 let staffId: number;
 let otherId: number;
@@ -38,7 +46,7 @@ beforeEach(async () => {
   staffId = await makeUser("mei@example.com", [Role.staff]);
   otherId = await makeUser("hua@example.com", [Role.staff]);
   // 讓啟用日早於測試日期
-  await prisma.user.updateMany({ data: { activatedAt: taipei("2026-11-01T09:00") } });
+  await patchAll(C.users, { activatedAt: taipei("2026-11-01T09:00") });
 });
 afterEach(() => resetClock());
 
@@ -50,7 +58,7 @@ describe("AC-4.1 送出成果；同日最多 3 筆", () => {
     }
     const fourth = await createEntry(staffId, "2026-12-07", entryInput("第四筆不應成功的工作內容"));
     expect(fourth).toEqual({ ok: false, errors: { form: "同一天最多 3 筆成果" } });
-    expect(await prisma.entry.count({ where: { userId: staffId } })).toBe(3);
+    expect(await count(C.entries, { userId: staffId })).toBe(3);
     const day = await getFillDay(staffId, "2026-12-07", false);
     expect(day.entries).toHaveLength(3);
   });

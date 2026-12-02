@@ -4,7 +4,7 @@
  */
 import "dotenv/config";
 import { parseArgs } from "node:util";
-import { prisma } from "@/lib/db";
+import { closeDb } from "@/lib/db";
 import { Role } from "@/lib/auth/roles";
 import { cleanUserInput, createUser } from "@/lib/users";
 
@@ -42,4 +42,4 @@ main()
     console.error(error);
     process.exitCode = 1;
   })
-  .finally(() => prisma.$disconnect());
+  .finally(() => closeDb());

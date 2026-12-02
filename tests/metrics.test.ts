@@ -20,8 +20,10 @@
  * AI 一致率：e1(4,4) e2(3,AI 2) e4(5,5) → 相同 2/3＝66.7%；相差 1 分以內 3/3＝100%
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AiStatus, UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col, db, sortKey } from "@/lib/db";
+import { AiStatus, UserStatus } from "@/lib/enums";
+import type { AiEvaluationDoc, EntryAi } from "@/lib/models";
+import { setDayStatus } from "@/lib/entries";
 import { Role } from "@/lib/auth/roles";
 import { setCalendarDay } from "@/lib/calendar";
 import { loadFillData } from "@/lib/fill-status";
@@ -42,10 +44,40 @@ let meiId: number;
 let huaId: number;
 let bossId: number;
 
+/** 直接寫入一筆已完成的 AI 初評（初評紀錄與成果上的 ai 欄位，同 lib/ai/queue.ts 完成時的寫法）。 */
 async function ai(entryId: number, score: number) {
-  await prisma.aiEvaluation.create({
-    data: { entryId, status: AiStatus.done, suggestedScore: score, reason: "測試", isCandidate: false, flags: "[]", isLatest: true, nextAttemptAt: clock, createdAt: clock },
-  });
+  const id = sortKey();
+  const evaluation: AiEvaluationDoc = {
+    id,
+    entryId,
+    rubricVersion: 1,
+    status: AiStatus.done,
+    attempts: 1,
+    nextAttemptAt: clock,
+    suggestedScore: score,
+    reason: "測試",
+    isCandidate: false,
+    flags: "[]",
+    error: null,
+    requestJson: null,
+    isLatest: true,
+    createdAt: clock,
+    startedAt: clock,
+    completedAt: clock,
+  };
+  const entryAi: EntryAi = { evaluationId: id, score, reason: "測試", isCandidate: false, flags: [], rubricVersion: 1 };
+  const batch = db().batch();
+  batch.create(col(C.aiEvaluations).doc(id), evaluation);
+  batch.update(col(C.entries).doc(String(entryId)), { ai: entryAi, aiFlags: [], aiCandidate: false, aiStatus: AiStatus.done });
+  await batch.commit();
+}
+
+/** 在指定日期選快速狀態（走正式流程，連同當天的填報摘要一起寫入）。 */
+async function quickStatus(userId: number, date: string, status: "routine" | "out") {
+  const saved = clock;
+  at(`${date}T10:00`);
+  expect(await setDayStatus(userId, date, status)).toEqual({ ok: true });
+  clock = saved;
 }
 
 beforeEach(async () => {
@@ -65,10 +97,10 @@ beforeEach(async () => {
   const e1 = await insertEntry(meiId, "2026-12-07", "e1", { quantValue: 3, quantUnit: "場", createdAt: taipei("2026-12-07T10:00") });
   const e2 = await insertEntry(meiId, "2026-12-08", "e2", { createdAt: taipei("2026-12-08T10:00") });
   const e3 = await insertEntry(meiId, "2026-12-09", "e3", { quantValue: 1, quantUnit: "件", createdAt: taipei("2026-12-09T10:00") });
-  await prisma.dayStatus.create({ data: { userId: meiId, workDate: "2026-12-10", status: "routine", createdAt: taipei("2026-12-10T10:00") } });
+  await quickStatus(meiId, "2026-12-10", "routine");
   const e4 = await insertEntry(meiId, "2026-12-11", "e4", { quantValue: 2, quantUnit: "份", createdAt: taipei("2026-12-11T17:00") });
   const e5 = await insertEntry(meiId, "2026-12-11", "e5", { createdAt: taipei("2026-12-11T17:05") });
-  await prisma.dayStatus.create({ data: { userId: huaId, workDate: "2026-12-07", status: "out", createdAt: taipei("2026-12-07T10:00") } });
+  await quickStatus(huaId, "2026-12-07", "out");
   const e6 = await insertEntry(huaId, "2026-12-12", "e6", { createdAt: taipei("2026-12-12T10:00") });
   await insertEntry(zhangId, "2026-12-07", "e7", { quantValue: 5, quantUnit: "件", createdAt: taipei("2026-12-07T10:00") });
   await setUserStatus(zhangId, UserStatus.disabled, adminId);

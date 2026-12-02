@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { prisma } from "@/lib/db";
+import { listDevMails } from "@/lib/mail/send";
 import { formatTaipeiDateTime } from "@/lib/time";
 
 // 開發信箱：MAIL_MODE=dev 時系統寄出的信都在這裡。正式環境不提供此頁（plan.md 第 5 節）。
@@ -13,10 +13,7 @@ export const metadata: Metadata = {
 
 async function MailList() {
   await connection();
-  const mails = await prisma.devMail.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 100,
-  });
+  const mails = await listDevMails(100);
 
   if (mails.length === 0) {
     return <p className="text-zinc-600 dark:text-zinc-400">目前沒有信件。</p>;

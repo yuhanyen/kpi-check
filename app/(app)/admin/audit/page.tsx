@@ -2,10 +2,10 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { secondaryButtonClass } from "@/components/ui";
-import { ACTION_LABELS, describeChanges, ENTITY_LABELS } from "@/lib/audit";
+import { ACTION_LABELS, countAuditLogs, describeChanges, ENTITY_LABELS, listAuditLogs } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
-import { prisma } from "@/lib/db";
+import { userNames } from "@/lib/users";
 import { formatTaipeiDateTime } from "@/lib/time";
 
 export const metadata: Metadata = {
@@ -18,17 +18,12 @@ async function AuditTable({ searchParams }: { searchParams: PageProps<"/admin/au
   await requireRole(Role.admin);
 
   const { page: rawPage } = await searchParams;
-  const total = await prisma.auditLog.count();
+  const total = await countAuditLogs();
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const requested = Number(typeof rawPage === "string" ? rawPage : 1);
   const page = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), pageCount) : 1;
 
-  const logs = await prisma.auditLog.findMany({
-    orderBy: { id: "desc" },
-    skip: (page - 1) * PAGE_SIZE,
-    take: PAGE_SIZE,
-    include: { actor: { select: { name: true } } },
-  });
+  const [logs, names] = await Promise.all([listAuditLogs({ offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE }), userNames()]);
 
   return (
     <>
@@ -56,7 +51,7 @@ async function AuditTable({ searchParams }: { searchParams: PageProps<"/admin/au
               {logs.map((log) => (
                 <tr key={log.id} data-audit-id={log.id}>
                   <td className="px-4 py-3 whitespace-nowrap">{formatTaipeiDateTime(log.createdAt)}</td>
-                  <td className="px-4 py-3">{log.actor?.name ?? "系統指令"}</td>
+                  <td className="px-4 py-3">{log.actorId === null ? "系統指令" : (names.get(log.actorId) ?? "")}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{ENTITY_LABELS[log.entity] ?? log.entity}</td>
                   <td className="px-4 py-3">{log.targetLabel}</td>
                   <td className="px-4 py-3 whitespace-nowrap">{ACTION_LABELS[log.action] ?? log.action}</td>

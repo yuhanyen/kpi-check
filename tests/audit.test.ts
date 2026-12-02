@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { C } from "@/lib/db";
+import type { AuditLogDoc } from "@/lib/models";
 import { Role } from "@/lib/auth/roles";
 import { describeChanges } from "@/lib/audit";
 import { cleanCalendarInput, setCalendarDay } from "@/lib/calendar";
 import { cleanSettingsInput, updateSettings } from "@/lib/settings";
 import { cleanUserInput, setUserStatus, updateUser } from "@/lib/users";
-import { makeUser, resetDb } from "./helpers";
+import { all, count, makeUser, resetDb } from "./helpers";
 
 let adminId: number;
 beforeEach(async () => {
@@ -15,7 +16,7 @@ beforeEach(async () => {
 
 describe("人員變更的稽核紀錄", () => {
   it("建立人員時記錄；系統指令建立的操作者為 null", async () => {
-    const log = await prisma.auditLog.findFirstOrThrow({ where: { entity: "user", entityId: String(adminId) } });
+    const [log] = await all<AuditLogDoc>(C.auditLogs, { entity: "user", entityId: String(adminId) });
     expect(log.action).toBe("create");
     expect(log.actorId).toBeNull();
     expect(log.targetLabel).toBe("管理者（admin@example.com）");
@@ -27,7 +28,7 @@ describe("人員變更的稽核紀錄", () => {
     await updateUser(id, cleanUserInput(input), adminId);
     await updateUser(id, cleanUserInput(input), adminId);
 
-    const logs = await prisma.auditLog.findMany({ where: { entity: "user", entityId: String(id), action: "update" } });
+    const logs = await all<AuditLogDoc>(C.auditLogs, { entity: "user", entityId: String(id), action: "update" });
     expect(logs).toHaveLength(1);
     expect(logs[0].actorId).toBe(adminId);
     expect(describeChanges(logs[0])).toEqual([
@@ -40,7 +41,7 @@ describe("人員變更的稽核紀錄", () => {
     const id = await makeUser("mei@example.com");
     await setUserStatus(id, "disabled", adminId);
     await setUserStatus(id, "active", adminId);
-    const logs = await prisma.auditLog.findMany({ where: { entityId: String(id) }, orderBy: { id: "asc" } });
+    const logs = await all<AuditLogDoc>(C.auditLogs, { entityId: String(id) });
     expect(logs.map((l) => l.action)).toEqual(["create", "disable", "enable"]);
     expect(describeChanges(logs[1])).toEqual([{ field: "狀態", before: "啟用", after: "停用" }]);
   });
@@ -49,7 +50,7 @@ describe("人員變更的稽核紀錄", () => {
 describe("AC-13.6 修改一位人員、一天行事曆、一項設定", () => {
   it("產生三筆紀錄，含操作者、時間與變更內容", async () => {
     const id = await makeUser("mei@example.com", [Role.staff], "王小美");
-    const since = await prisma.auditLog.count();
+    const since = await count(C.auditLogs);
 
     await updateUser(id, cleanUserInput({ name: "王小美", email: "mei@example.com", title: "組長", roles: ["staff"] }), adminId);
     await setCalendarDay(adminId, cleanCalendarInput({ date: "2026-12-02", type: "holiday", note: "測試放假" }));
@@ -57,9 +58,9 @@ describe("AC-13.6 修改一位人員、一天行事曆、一項設定", () => {
       reminderTime: "17:00", digestTime: "09:00", feedbackTime: "17:30", highlightTime: "16:00", showScoreToStaff: "false", aiEnabled: "true",
     }));
 
-    const logs = await prisma.auditLog.findMany({ orderBy: { id: "asc" }, skip: since, include: { actor: true } });
+    const logs = (await all<AuditLogDoc>(C.auditLogs)).slice(since);
     expect(logs.map((l) => l.entity)).toEqual(["user", "calendar", "setting"]);
-    expect(logs.every((l) => l.actor?.name === "管理者" && l.createdAt instanceof Date)).toBe(true);
+    expect(logs.every((l) => l.actorId === adminId && l.createdAt instanceof Date)).toBe(true);
     expect(logs.map((l) => describeChanges(l))).toEqual([
       [{ field: "職稱", before: "（空白）", after: "組長" }],
       [{ field: "類型", after: "放假" }, { field: "說明", after: "測試放假" }],

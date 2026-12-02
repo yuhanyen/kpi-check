@@ -5,12 +5,13 @@
  * 設計：信中連結只開「確認登入」頁，按下按鈕才消耗 token。
  * 原因：企業郵件安全掃描會自動開啟信中連結，若開啟即消耗，本人點擊時連結已失效。
  */
-import { TokenPurpose, UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col, data, db } from "@/lib/db";
+import { TokenPurpose, UserStatus } from "@/lib/enums";
+import type { AuthTokenDoc } from "@/lib/models";
 import { generateToken, hashToken } from "@/lib/auth/token";
 import { sendLoggedMail } from "@/lib/mail/send";
 import { appUrl, loginLinkMail } from "@/lib/mail/templates";
-import { isValidEmail, normalizeEmail } from "@/lib/users";
+import { findUserByEmail, getUser, isValidEmail, normalizeEmail, type UserDoc } from "@/lib/users";
 import { now } from "@/lib/time";
 
 export const LOGIN_TOKEN_MINUTES = 15;
@@ -20,14 +21,15 @@ export const LOGIN_LINK_SENT_MESSAGE = "若此 Email 已註冊，將收到登入
 
 async function issueAndSend(user: { id: number; name: string; email: string }): Promise<void> {
   const token = generateToken();
-  await prisma.authToken.create({
-    data: {
-      userId: user.id,
-      purpose: TokenPurpose.login,
-      tokenHash: hashToken(token),
-      expiresAt: new Date(now().getTime() + LOGIN_TOKEN_MINUTES * 60 * 1000),
-    },
-  });
+  const record: AuthTokenDoc = {
+    userId: user.id,
+    purpose: TokenPurpose.login,
+    target: null,
+    expiresAt: new Date(now().getTime() + LOGIN_TOKEN_MINUTES * 60 * 1000),
+    usedAt: null,
+    createdAt: now(),
+  };
+  await col(C.authTokens).doc(hashToken(token)).create(record);
   const url = appUrl(`/auth/verify?token=${encodeURIComponent(token)}`);
   await sendLoggedMail({ type: "login", toUserId: user.id, message: loginLinkMail({ to: user.email, name: user.name, url }) });
 }
@@ -40,7 +42,7 @@ export async function requestLoginLink(rawEmail: string): Promise<RequestLinkRes
   if (!email) return { ok: false, error: "請輸入 Email" };
   if (!isValidEmail(email)) return { ok: false, error: "Email 格式不正確" };
 
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await findUserByEmail(email);
   if (user && user.status === UserStatus.active) {
     await issueAndSend(user);
   }
@@ -49,39 +51,41 @@ export async function requestLoginLink(rawEmail: string): Promise<RequestLinkRes
 
 export type LoginTokenStatus = "valid" | "expired" | "used" | "invalid";
 
-async function findLoginToken(token: string) {
-  if (!token) return null;
-  const record = await prisma.authToken.findUnique({
-    where: { tokenHash: hashToken(token) },
-    include: { user: true },
-  });
-  return record && record.purpose === TokenPurpose.login ? record : null;
+const tokenRef = (token: string) => col(C.authTokens).doc(hashToken(token));
+
+async function findLoginToken(token: string): Promise<{ record: AuthTokenDoc; user: UserDoc } | null> {
+  if (!token || token.length > 100) return null;
+  const record = data<AuthTokenDoc>(await tokenRef(token).get());
+  if (!record || record.purpose !== TokenPurpose.login) return null;
+  const user = await getUser(record.userId);
+  return user ? { record, user } : null;
 }
 
 /** 檢查登入連結狀態，不消耗 token（確認登入頁用）。 */
 export async function inspectLoginToken(token: string): Promise<LoginTokenStatus> {
-  const record = await findLoginToken(token);
-  if (!record || record.user.status !== UserStatus.active) return "invalid";
-  if (record.usedAt) return "used";
-  if (record.expiresAt <= now()) return "expired";
+  const found = await findLoginToken(token);
+  if (!found || found.user.status !== UserStatus.active) return "invalid";
+  if (found.record.usedAt) return "used";
+  if (found.record.expiresAt <= now()) return "expired";
   return "valid";
 }
 
 /**
  * 消耗登入 token（AC-1.1：只能使用一次）。
- * 以「usedAt 為空且未過期」為條件更新，併發點擊時只有一次會成功。
+ * 在交易中確認「尚未使用且未過期」再標記，併發點擊時只有一次會成功。
  * 成功回傳 userId，失敗回傳 null。
  */
 export async function consumeLoginToken(token: string): Promise<number | null> {
-  const record = await findLoginToken(token);
-  if (!record || record.user.status !== UserStatus.active) return null;
+  const found = await findLoginToken(token);
+  if (!found || found.user.status !== UserStatus.active) return null;
 
-  const current = now();
-  const { count } = await prisma.authToken.updateMany({
-    where: { id: record.id, usedAt: null, expiresAt: { gt: current } },
-    data: { usedAt: current },
+  return db().runTransaction(async (tx) => {
+    const current = now();
+    const record = data<AuthTokenDoc>(await tx.get(tokenRef(token)));
+    if (!record || record.usedAt || record.expiresAt <= current) return null;
+    tx.update(tokenRef(token), { usedAt: current });
+    return record.userId;
   });
-  return count === 1 ? record.userId : null;
 }
 
 /**
@@ -89,8 +93,8 @@ export async function consumeLoginToken(token: string): Promise<number | null> {
  * 只要連結確實是寄給某位啟用中人員的，就寄一封新的給同一個 Email。
  */
 export async function resendFromToken(token: string): Promise<void> {
-  const record = await findLoginToken(token);
-  if (record && record.user.status === UserStatus.active) {
-    await issueAndSend(record.user);
+  const found = await findLoginToken(token);
+  if (found && found.user.status === UserStatus.active) {
+    await issueAndSend(found.user);
   }
 }

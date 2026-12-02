@@ -2,8 +2,9 @@
  * 催填信（FR-5）。每個工作日寄給「當天沒有任何成果、未選快速狀態、未請假、帳號啟用中」的同仁（AC-5.1）。
  * 非工作日不寄（AC-5.2、AC-3.1）；補班日照寄（AC-3.2）；請假日不寄（AC-3.3）。
  */
-import { ReactionType } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col, rows } from "@/lib/db";
+import { ReactionType } from "@/lib/enums";
+import type { ReactionDoc } from "@/lib/models";
 import { issueFillToken } from "@/lib/auth/link-tokens";
 import { isFilledIn, isWorkdayIn, listStaffUsers, loadFillData, requirementIn } from "@/lib/fill-status";
 import { sendLoggedMail } from "@/lib/mail/send";
@@ -15,10 +16,9 @@ export const GOOD_NEWS_DAYS = 7;
 /** 過去 7 天收到 👍、⭐、留言的成果筆數（AC-5.4）。 */
 export async function goodNewsCounts(userId: number, at = now()) {
   const since = new Date(at.getTime() - GOOD_NEWS_DAYS * 24 * 60 * 60 * 1000);
-  const reactions = await prisma.reaction.findMany({
-    where: { canceledAt: null, createdAt: { gte: since, lte: at }, entry: { userId } },
-    select: { entryId: true, type: true },
-  });
+  const reactions = rows<ReactionDoc>(await col(C.reactions).where("entryUserId", "==", userId).get()).filter(
+    (r) => !r.canceledAt && r.createdAt >= since && r.createdAt <= at,
+  );
   const entriesWith = (type: ReactionType) => new Set(reactions.filter((r) => r.type === type).map((r) => r.entryId)).size;
   return { likes: entriesWith(ReactionType.like), stars: entriesWith(ReactionType.star), comments: entriesWith(ReactionType.comment) };
 }

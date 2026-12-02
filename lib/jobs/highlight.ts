@@ -5,11 +5,13 @@
  * 沒有亮點時不寄，並在寄信紀錄註記「本週無亮點，未寄送」（AC-9.3）。
  * 只列姓名、工作內容、量化數值與單位；不含分數、留言、AI 內容（AC-9.4）。
  */
-import { ReactionType, UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
-import { isWorkdayWith, getCalendarExceptions } from "@/lib/calendar";
+import { C, col, db, rows, sortKey } from "@/lib/db";
+import { UserStatus } from "@/lib/enums";
+import type { EntryDoc, HighlightDigestDoc } from "@/lib/models";
+import { getCalendarExceptions, isWorkdayWith } from "@/lib/calendar";
 import { logSkippedMail, sendLoggedMail } from "@/lib/mail/send";
 import { highlightMail } from "@/lib/mail/templates";
+import { listUsers } from "@/lib/users";
 import { addDays, now, startOfWeek } from "@/lib/time";
 
 export const NO_HIGHLIGHT_NOTE = "本週無亮點，未寄送";
@@ -26,15 +28,9 @@ export async function isLastWorkdayOfWeek(date: string): Promise<boolean> {
 }
 
 /** 目前要列入亮點信的成果。 */
-export async function pendingHighlights() {
-  return prisma.entry.findMany({
-    where: {
-      reactions: { some: { type: ReactionType.star, canceledAt: null } },
-      digestItem: { is: null },
-    },
-    include: { user: { select: { name: true } } },
-    orderBy: [{ workDate: "asc" }, { id: "asc" }],
-  });
+export async function pendingHighlights(): Promise<EntryDoc[]> {
+  const entries = rows<EntryDoc>(await col(C.entries).where("starred", "==", true).where("highlightDigestId", "==", null).get());
+  return entries.sort((a, b) => a.workDate.localeCompare(b.workDate) || a.id - b.id);
 }
 
 export async function runHighlightJob(date: string, scheduledAt: Date): Promise<string> {
@@ -46,16 +42,21 @@ export async function runHighlightJob(date: string, scheduledAt: Date): Promise<
     return NO_HIGHLIGHT_NOTE;
   }
 
-  // 先記下這封信包含哪些成果（entryId 唯一），確保每筆只出現一次
-  await prisma.highlightDigest.create({
-    data: { runDate: date, sentAt: now(), items: { create: entries.map((entry) => ({ entryId: entry.id })) } },
-  });
+  // 先記下這封信包含哪些成果，並在成果上標記，確保每筆只出現一次
+  const digestId = sortKey();
+  const digest: HighlightDigestDoc = { id: digestId, runDate: date, sentAt: now(), entryIds: entries.map((e) => e.id) };
+  const batch = db().batch();
+  batch.create(col(C.highlightDigests).doc(digestId), digest);
+  for (const entry of entries) batch.update(col(C.entries).doc(String(entry.id)), { highlightDigestId: digestId });
+  await batch.commit();
 
-  const recipients = await prisma.user.findMany({ where: { status: UserStatus.active }, orderBy: { id: "asc" } });
+  const users = await listUsers();
+  const names = new Map(users.map((u) => [u.id, u.name]));
+  const recipients = users.filter((user) => user.status === UserStatus.active);
   const monday = startOfWeek(date);
   const weekLabel = `${monday.slice(5).replace("-", "/")}～${date.slice(5).replace("-", "/")}`;
   const items = entries.map((entry) => ({
-    userName: entry.user.name,
+    userName: names.get(entry.userId) ?? "",
     content: entry.content,
     quantValue: entry.quantValue,
     quantUnit: entry.quantUnit,

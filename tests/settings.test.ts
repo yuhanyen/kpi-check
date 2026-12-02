@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { C } from "@/lib/db";
+import type { AuditLogDoc, ListItemDoc } from "@/lib/models";
 import { Role } from "@/lib/auth/roles";
 import {
   addListItem,
@@ -11,7 +12,7 @@ import {
   SETTING_DEFAULTS,
   updateSettings,
 } from "@/lib/settings";
-import { makeUser, resetDb } from "./helpers";
+import { all, count, get, makeUser, resetDb } from "./helpers";
 
 let adminId: number;
 beforeEach(async () => {
@@ -52,7 +53,7 @@ describe("預設值（spec.md Q-8、Q-6、附錄 B）", () => {
   it("預設清單只建立一次", async () => {
     await listItems("unit");
     await listItems("unit");
-    expect(await prisma.unit.count()).toBe(7);
+    expect(await count(C.units)).toBe(7);
   });
 });
 
@@ -67,7 +68,7 @@ describe("寄信時間格式（AC-13.2）", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(Object.keys(result.errors).sort()).toEqual(["highlightTime", "reminderTime"]);
     expect(await getSettings()).toEqual(SETTING_DEFAULTS);
-    expect(await prisma.auditLog.count({ where: { entity: "setting" } })).toBe(0);
+    expect(await count(C.auditLogs, { entity: "setting" })).toBe(0);
   });
 });
 
@@ -77,7 +78,7 @@ describe("儲存設定", () => {
     expect(result).toEqual({ ok: true, changed: true });
     expect(await getSettings()).toMatchObject({ reminderTime: "17:00", showScoreToStaff: true, digestTime: "09:00" });
 
-    const log = await prisma.auditLog.findFirstOrThrow({ where: { entity: "setting" } });
+    const [log] = await all<AuditLogDoc>(C.auditLogs, { entity: "setting" });
     expect(log.actorId).toBe(adminId);
     expect(JSON.parse(log.before!)).toEqual({ reminderTime: "16:30", showScoreToStaff: false });
     expect(JSON.parse(log.after!)).toEqual({ reminderTime: "17:00", showScoreToStaff: true });
@@ -85,7 +86,7 @@ describe("儲存設定", () => {
 
   it("沒有變動時不寫稽核紀錄", async () => {
     expect(await updateSettings(adminId, form())).toEqual({ ok: true, changed: false });
-    expect(await prisma.auditLog.count({ where: { entity: "setting" } })).toBe(0);
+    expect(await count(C.auditLogs, { entity: "setting" })).toBe(0);
   });
 });
 
@@ -100,7 +101,7 @@ describe("單位與空泛用語可增刪（AC-13.4）", () => {
   it("刪除是軟刪除，資料仍在（歷史資料照常顯示）", async () => {
     const item = (await listItems("unit"))[0];
     await removeListItem("unit", adminId, item.id);
-    const row = await prisma.unit.findUniqueOrThrow({ where: { id: item.id } });
+    const row = await get<ListItemDoc>(C.units, item.id);
     expect(row.label).toBe("件");
     expect(row.deletedAt).not.toBeNull();
   });
@@ -124,7 +125,7 @@ describe("單位與空泛用語可增刪（AC-13.4）", () => {
     await addListItem("vague_term", adminId, "規劃中");
     const item = (await listItems("vague_term")).find((i) => i.label === "規劃中")!;
     await removeListItem("vague_term", adminId, item.id);
-    const logs = await prisma.auditLog.findMany({ where: { entity: "vague_term" }, orderBy: { id: "asc" } });
+    const logs = await all<AuditLogDoc>(C.auditLogs, { entity: "vague_term" });
     expect(logs.map((l) => [l.action, l.targetLabel])).toEqual([["create", "規劃中"], ["delete", "規劃中"]]);
   });
 });

@@ -2,10 +2,12 @@ import "server-only";
 import { cache } from "react";
 import { io } from "next/cache";
 import { cookies } from "next/headers";
-import { UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col, data } from "@/lib/db";
+import { UserStatus } from "@/lib/enums";
+import type { SessionDoc } from "@/lib/models";
 import { generateToken, hashToken } from "@/lib/auth/token";
 import type { Role } from "@/lib/auth/roles";
+import { getUser } from "@/lib/users";
 import { now } from "@/lib/time";
 
 const COOKIE_NAME = "kpi_session";
@@ -23,7 +25,8 @@ export type CurrentUser = {
 export async function createSession(userId: number): Promise<void> {
   const token = generateToken();
   const expiresAt = new Date(now().getTime() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  await prisma.session.create({ data: { userId, tokenHash: hashToken(token), expiresAt } });
+  const session: SessionDoc = { userId, expiresAt, createdAt: now() };
+  await col(C.sessions).doc(hashToken(token)).create(session);
 
   (await cookies()).set(COOKIE_NAME, token, {
     httpOnly: true,
@@ -45,29 +48,18 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   // 登入是否過期要用「請求當下」的時間判斷；預先產生頁面（含預先載入）時在此停下
   await io();
 
-  const session = await prisma.session.findUnique({
-    where: { tokenHash: hashToken(token) },
-    include: { user: { include: { roles: true } } },
-  });
-  if (!session || session.expiresAt <= now() || session.user.status !== UserStatus.active) {
-    return null;
-  }
+  const session = data<SessionDoc>(await col(C.sessions).doc(hashToken(token)).get());
+  if (!session || session.expiresAt <= now()) return null;
+  const user = await getUser(session.userId);
+  if (!user || user.status !== UserStatus.active) return null;
 
-  const { user } = session;
-  return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    roles: user.roles.map((r) => r.role),
-  };
+  return { id: user.id, name: user.name, email: user.email, roles: user.roles };
 });
 
 /** 登出：刪除資料庫中的登入狀態並清除 cookie。 */
 export async function destroySession(): Promise<void> {
   const store = await cookies();
   const token = store.get(COOKIE_NAME)?.value;
-  if (token) {
-    await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } });
-  }
+  if (token) await col(C.sessions).doc(hashToken(token)).delete();
   store.delete(COOKIE_NAME);
 }

@@ -3,11 +3,11 @@
  * 應填＝工作日，且該人員有同仁角色、帳號啟用中、該日不早於啟用日、當天沒有請假。
  * 催填信、總集合信的未填名單、填報率都要用這裡的判斷。
  */
-import { UserStatus } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { UserStatus } from "@/lib/enums";
 import { isWorkday } from "@/lib/calendar";
 import { isOnLeave } from "@/lib/leaves";
 import { Role } from "@/lib/auth/roles";
+import { getUser } from "@/lib/users";
 import { toTaipeiDateString } from "@/lib/time";
 
 export type NotRequiredReason = "not_staff" | "disabled" | "before_activation" | "not_workday" | "on_leave";
@@ -41,11 +41,11 @@ export function evaluateFillRequirement(args: {
 
 /** 某人某日是否應填。 */
 export async function getFillRequirement(userId: number, date: string): Promise<FillRequirement> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: true } });
+  const user = await getUser(userId);
   if (!user) throw new Error(`找不到人員 ${userId}`);
 
   return evaluateFillRequirement({
-    roles: user.roles.map((r) => r.role),
+    roles: user.roles,
     status: user.status,
     activatedAt: user.activatedAt,
     date,

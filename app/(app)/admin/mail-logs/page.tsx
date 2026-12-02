@@ -1,12 +1,10 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { Prisma } from "@/generated/prisma/client";
 import { inputClass, primaryButtonClass, secondaryButtonClass } from "@/components/ui";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
-import { prisma } from "@/lib/db";
-import { MAIL_TYPE_LABELS, type MailType } from "@/lib/mail/send";
+import { listEmailLogs, MAIL_TYPE_LABELS, type MailType } from "@/lib/mail/send";
 import { formatTaipeiDateTime, isValidDateString, taipeiDateTime } from "@/lib/time";
 
 export const metadata: Metadata = {
@@ -36,21 +34,18 @@ async function MailLogs({ searchParams }: { searchParams: PageProps<"/admin/mail
   const date = typeof params.date === "string" && isValidDateString(params.date) ? params.date : "";
   const type = typeof params.type === "string" && params.type in MAIL_TYPE_LABELS ? (params.type as MailType) : "";
 
-  const where: Prisma.EmailLogWhereInput = {
-    ...(type ? { type } : {}),
-    ...(date ? { scheduledAt: { gte: taipeiDateTime(date, "00:00"), lt: new Date(taipeiDateTime(date, "00:00").getTime() + 86_400_000) } } : {}),
-  };
-  const total = await prisma.emailLog.count({ where });
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const requested = Number(params.page);
-  const page = Number.isInteger(requested) ? Math.min(Math.max(requested, 1), pageCount) : 1;
-  const logs = await prisma.emailLog.findMany({
-    where,
-    orderBy: { id: "desc" },
-    skip: (page - 1) * PAGE_SIZE,
-    take: PAGE_SIZE,
-    select: { id: true, type: true, toEmail: true, scheduledAt: true, sentAt: true, status: true, attempts: true, error: true, note: true, nextRetryAt: true },
-  });
+  const wantedPage = Number.isInteger(requested) && requested > 0 ? requested : 1;
+  const dayStart = date ? taipeiDateTime(date, "00:00") : undefined;
+  const dayEnd = dayStart ? new Date(dayStart.getTime() + 86_400_000) : undefined;
+  const first = await listEmailLogs({ dayStart, dayEnd, type: type || undefined, offset: (wantedPage - 1) * PAGE_SIZE, limit: PAGE_SIZE });
+  const total = first.total;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(wantedPage, pageCount);
+  const logs =
+    page === wantedPage
+      ? first.logs
+      : (await listEmailLogs({ dayStart, dayEnd, type: type || undefined, offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE })).logs;
   const query = (p: number) => {
     const q = new URLSearchParams();
     if (date) q.set("date", date);

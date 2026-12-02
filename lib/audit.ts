@@ -2,18 +2,21 @@
  * 稽核紀錄（AC-13.6）：管理者對人員、請假、行事曆、系統設定的每次變更。
  * 寫入時與變更放在同一個交易中，確保「有變更就有紀錄」。
  */
-import type { Prisma } from "@/generated/prisma/client";
-import { prisma } from "@/lib/db";
+import { C, col, rows, sortKey, type Transaction } from "@/lib/db";
+import type { AuditLogDoc } from "@/lib/models";
 import { ROLE_LABELS, isRole } from "@/lib/auth/roles";
+import { now } from "@/lib/time";
 
 export type AuditEntity = "user" | "leave" | "calendar" | "setting" | "unit" | "vague_term" | "rubric";
 export type AuditAction = "create" | "update" | "delete" | "disable" | "enable";
 export type AuditValues = Record<string, unknown>;
 
-type Db = Prisma.TransactionClient | typeof prisma;
-
-export async function writeAudit(
-  db: Db,
+/**
+ * 寫入一筆稽核紀錄。傳入交易時與變更一起提交（只有寫入，可放在交易的任何位置）；
+ * 傳 null 時直接寫入。
+ */
+export function writeAudit(
+  tx: Transaction | null,
   entry: {
     actorId: number | null;
     entity: AuditEntity;
@@ -23,18 +26,37 @@ export async function writeAudit(
     before?: AuditValues | null;
     after?: AuditValues | null;
   },
-): Promise<void> {
-  await db.auditLog.create({
-    data: {
-      actorId: entry.actorId,
-      entity: entry.entity,
-      entityId: String(entry.entityId),
-      targetLabel: entry.targetLabel,
-      action: entry.action,
-      before: entry.before ? JSON.stringify(entry.before) : null,
-      after: entry.after ? JSON.stringify(entry.after) : null,
-    },
-  });
+): Promise<unknown> | void {
+  const id = sortKey();
+  const doc: AuditLogDoc = {
+    id,
+    actorId: entry.actorId,
+    entity: entry.entity,
+    entityId: String(entry.entityId),
+    targetLabel: entry.targetLabel,
+    action: entry.action,
+    before: entry.before ? JSON.stringify(entry.before) : null,
+    after: entry.after ? JSON.stringify(entry.after) : null,
+    createdAt: now(),
+  };
+  const ref = col(C.auditLogs).doc(id);
+  if (tx) {
+    tx.set(ref, doc);
+    return;
+  }
+  return ref.set(doc);
+}
+
+/** 稽核紀錄，新的在前。 */
+export async function listAuditLogs(options: { offset?: number; limit?: number } = {}): Promise<AuditLogDoc[]> {
+  let query = col(C.auditLogs).orderBy("id", "desc");
+  if (options.offset) query = query.offset(options.offset);
+  if (options.limit) query = query.limit(options.limit);
+  return rows<AuditLogDoc>(await query.get());
+}
+
+export async function countAuditLogs(): Promise<number> {
+  return (await col(C.auditLogs).count().get()).data().count;
 }
 
 /** 只留下前後不同的欄位；完全相同時回傳 null（不必寫稽核紀錄）。 */

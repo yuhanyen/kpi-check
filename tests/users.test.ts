@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { C, col } from "@/lib/db";
+import type { UserDoc } from "@/lib/models";
 import { Role } from "@/lib/auth/roles";
 import { cleanUserInput, createUser, setUserStatus, updateUser, validateUserInput } from "@/lib/users";
 import { resetClock, setClock } from "@/lib/time";
-import { resetDb } from "./helpers";
+import { count, get, resetDb } from "./helpers";
 
 const base = { name: "王小明", email: "ming@example.com", unit: "", title: "", roles: [Role.staff] as Role[] };
 
@@ -37,10 +38,10 @@ describe("新增人員（T1-1、AC-2.1、AC-2.3）", () => {
   it("新增後 Email 存成小寫、啟用日為現在時間", async () => {
     setClock(() => new Date("2026-12-01T01:00:00Z"));
     const id = await create({ email: "Ming@Example.COM" });
-    const user = await prisma.user.findUniqueOrThrow({ where: { id }, include: { roles: true } });
+    const user = await get<UserDoc>(C.users, id);
     expect(user.email).toBe("ming@example.com");
     expect(user.activatedAt.toISOString()).toBe("2026-12-01T01:00:00.000Z");
-    expect(user.roles.map((r) => r.role)).toEqual(["staff"]);
+    expect(user.roles).toEqual(["staff"]);
   });
 
   it("Email 重複（不分大小寫）時拒絕", async () => {
@@ -55,9 +56,9 @@ describe("編輯人員", () => {
     const id = await create();
     const result = await updateUser(id, cleanUserInput({ ...base, name: "王大明", roles: ["staff", "manager"] }), null);
     expect(result.ok).toBe(true);
-    const user = await prisma.user.findUniqueOrThrow({ where: { id }, include: { roles: true } });
+    const user = await get<UserDoc>(C.users, id);
     expect(user.name).toBe("王大明");
-    expect(user.roles.map((r) => r.role).sort()).toEqual(["manager", "staff"]);
+    expect([...user.roles].sort()).toEqual(["manager", "staff"]);
   });
 
   it("改成別人的 Email 時拒絕", async () => {
@@ -99,12 +100,10 @@ describe("最後一位管理者保護（AC-2.6）", () => {
 describe("停用與重新啟用（AC-2.4、AC-2.5）", () => {
   it("停用時刪除該人員所有登入狀態", async () => {
     const id = await create();
-    await prisma.session.create({
-      data: { userId: id, tokenHash: "x", expiresAt: new Date("2030-01-01T00:00:00Z") },
-    });
+    await col(C.sessions).doc("x").create({ userId: id, expiresAt: new Date("2030-01-01T00:00:00Z"), createdAt: new Date() });
     await setUserStatus(id, "disabled", null);
-    expect(await prisma.session.count({ where: { userId: id } })).toBe(0);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id } })).status).toBe("disabled");
+    expect(await count(C.sessions, { userId: id })).toBe(0);
+    expect((await get<UserDoc>(C.users, id)).status).toBe("disabled");
   });
 
   it("重新啟用時把啟用日改為現在", async () => {
@@ -113,7 +112,7 @@ describe("停用與重新啟用（AC-2.4、AC-2.5）", () => {
     await setUserStatus(id, "disabled", null);
     setClock(() => new Date("2026-12-10T02:00:00Z"));
     await setUserStatus(id, "active", null);
-    const user = await prisma.user.findUniqueOrThrow({ where: { id } });
+    const user = await get<UserDoc>(C.users, id);
     expect(user.status).toBe("active");
     expect(user.activatedAt.toISOString()).toBe("2026-12-10T02:00:00.000Z");
   });

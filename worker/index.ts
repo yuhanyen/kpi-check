@@ -4,7 +4,7 @@
  * 啟動：npm run worker（正式環境請用 pm2 或 Windows 服務常駐，並設定自動重啟）
  */
 import "dotenv/config";
-import { prisma } from "@/lib/db";
+import { closeDb } from "@/lib/db";
 import { JOBS, runDueJobs } from "@/lib/jobs";
 import { formatTaipeiDateTime, now } from "@/lib/time";
 
@@ -39,7 +39,7 @@ async function shutdown() {
   stopping = true;
   clearInterval(timer);
   while (running) await new Promise((resolve) => setTimeout(resolve, 200));
-  await prisma.$disconnect();
+  await closeDb();
   console.log("worker 已停止");
   process.exit(0);
 }

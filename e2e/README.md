@@ -21,8 +21,8 @@
 
 腳本假設開發資料庫是「只有 T1-1 建立的第一位管理者」的乾淨狀態，**會新增測試人員、成果、請假、設定與信件**，請勿對有真實資料的資料庫執行。腳本不能重複執行，重跑前請重建資料庫。
 
-1. 停止開發伺服器，刪除開發資料庫檔（`.env` 的 `DATABASE_URL` 指向的檔案）。
-2. `npx prisma migrate deploy`
+1. 確認 `.env` 連的是本機模擬器（有設定 `FIRESTORE_EMULATOR_HOST`），並開著 `npm run emulators`。
+2. `npm run db:reset`（清空模擬器中開發專案的資料）
 3. `npm run create-admin -- --name 系統管理者 --email admin@example.com`
 4. `npm run dev`（不需啟動 worker；腳本以 `npm run job` 指定模擬時間執行排程）
 5. 另開終端機，依序執行：

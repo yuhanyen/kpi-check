@@ -2,9 +2,9 @@
  * 系統設定（FR-13）：四種信件的寄送時間、分數是否對同仁顯示、AI 初評開關、單位清單、空泛用語清單。
  * 型別與預設值在 lib/settings-config.ts。每次變更都寫入稽核紀錄（AC-13.6）。
  */
-import { prisma } from "@/lib/db";
+import { allocateIds, C, col, db, rows } from "@/lib/db";
+import type { ListItemDoc } from "@/lib/models";
 import { changedFields, writeAudit, type AuditValues } from "@/lib/audit";
-import { isUniqueViolation } from "@/lib/users";
 import { now } from "@/lib/time";
 import {
   DEFAULT_UNITS,
@@ -29,8 +29,8 @@ function parseValue<K extends keyof AppSettings>(key: K, raw: string | undefined
 
 export async function getSettings(): Promise<AppSettings> {
   const keys = Object.keys(SETTING_DEFAULTS) as (keyof AppSettings)[];
-  const rows = await prisma.setting.findMany({ where: { key: { in: keys } } });
-  const stored = new Map(rows.map((row) => [row.key, row.value]));
+  const snaps = await db().getAll(...keys.map((key) => col(C.settings).doc(key)));
+  const stored = new Map(snaps.filter((s) => s.exists).map((s) => [s.id, s.data()!.value as string]));
   return Object.fromEntries(keys.map((key) => [key, parseValue(key, stored.get(key))])) as AppSettings;
 }
 
@@ -67,22 +67,11 @@ export async function updateSettings(
   const changes = changedFields(current as unknown as AuditValues, input as unknown as AuditValues);
   if (!changes) return { ok: true, changed: false };
 
-  await prisma.$transaction(async (tx) => {
+  await db().runTransaction(async (tx) => {
     for (const [key, value] of Object.entries(changes.after)) {
-      await tx.setting.upsert({
-        where: { key },
-        create: { key, value: String(value) },
-        update: { value: String(value) },
-      });
+      tx.set(col(C.settings).doc(key), { value: String(value), updatedAt: now() });
     }
-    await writeAudit(tx, {
-      actorId,
-      entity: "setting",
-      entityId: "system",
-      targetLabel: "系統設定",
-      action: "update",
-      ...changes,
-    });
+    writeAudit(tx, { actorId, entity: "setting", entityId: "system", targetLabel: "系統設定", action: "update", ...changes });
   });
   return { ok: true, changed: true };
 }
@@ -91,26 +80,30 @@ export async function updateSettings(
 
 /** 已建立過預設清單的標記；有此標記後，即使管理者刪光清單也不會再補回預設值。 */
 const LIST_SEED_KEY = "lists.seeded";
+const LIST_COLLECTION: Record<ListKind, string> = { unit: C.units, vague_term: C.vagueTerms };
 
-/** 第一次讀取清單時建立預設值（附錄 B）。 */
+/** 第一次讀取清單時建立預設值（附錄 B）。標記與清單在同一個交易中建立，同時有兩個請求也只會建立一次。 */
 async function ensureListDefaults(): Promise<void> {
-  if (await prisma.setting.findUnique({ where: { key: LIST_SEED_KEY } })) return;
-  try {
-    await prisma.$transaction(async (tx) => {
-      await tx.setting.create({ data: { key: LIST_SEED_KEY, value: "true" } });
-      await tx.unit.createMany({ data: DEFAULT_UNITS.map((label) => ({ label })) });
-      await tx.vagueTerm.createMany({ data: DEFAULT_VAGUE_TERMS.map((label) => ({ label })) });
+  const marker = col(C.settings).doc(LIST_SEED_KEY);
+  if ((await marker.get()).exists) return;
+  await db().runTransaction(async (tx) => {
+    if ((await tx.get(marker)).exists) return;
+    const names = [...DEFAULT_UNITS.map(() => C.units), ...DEFAULT_VAGUE_TERMS.map(() => C.vagueTerms)];
+    const ids = await allocateIds(tx, names);
+    const current = now();
+    tx.create(marker, { value: "true", updatedAt: current });
+    const labels = [...DEFAULT_UNITS, ...DEFAULT_VAGUE_TERMS];
+    labels.forEach((label, i) => {
+      const item: ListItemDoc = { id: ids[i], label, createdAt: current, deletedAt: null };
+      tx.create(col(names[i]).doc(String(ids[i])), item);
     });
-  } catch (error) {
-    // 同時有兩個請求在建立預設值時，後到的會撞到標記的唯一鍵，直接略過即可
-    if (!isUniqueViolation(error)) throw error;
-  }
+  });
 }
 
 export async function listItems(kind: ListKind): Promise<ListItem[]> {
   await ensureListDefaults();
-  const query = { where: { deletedAt: null }, orderBy: { id: "asc" as const }, select: { id: true, label: true } };
-  return kind === "unit" ? prisma.unit.findMany(query) : prisma.vagueTerm.findMany(query);
+  const items = rows<ListItemDoc>(await col(LIST_COLLECTION[kind]).where("deletedAt", "==", null).get());
+  return items.sort((a, b) => a.id - b.id).map(({ id, label }) => ({ id, label }));
 }
 
 export async function addListItem(
@@ -129,17 +122,11 @@ export async function addListItem(
   const items = await listItems(kind);
   if (items.some((item) => item.label === label)) return { ok: false, error: `已有「${label}」` };
 
-  await prisma.$transaction(async (tx) => {
-    const created =
-      kind === "unit" ? await tx.unit.create({ data: { label } }) : await tx.vagueTerm.create({ data: { label } });
-    await writeAudit(tx, {
-      actorId,
-      entity: kind,
-      entityId: created.id,
-      targetLabel: label,
-      action: "create",
-      after: { label },
-    });
+  await db().runTransaction(async (tx) => {
+    const [id] = await allocateIds(tx, [LIST_COLLECTION[kind]]);
+    const item: ListItemDoc = { id, label, createdAt: now(), deletedAt: null };
+    tx.create(col(LIST_COLLECTION[kind]).doc(String(id)), item);
+    writeAudit(tx, { actorId, entity: kind, entityId: id, targetLabel: label, action: "create", after: { label } });
   });
   return { ok: true };
 }
@@ -150,22 +137,13 @@ export async function removeListItem(
   actorId: number,
   id: number,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const where = { id, deletedAt: null };
-  const item = kind === "unit" ? await prisma.unit.findFirst({ where }) : await prisma.vagueTerm.findFirst({ where });
-  if (!item) return { ok: false, error: "找不到這個項目，可能已被刪除" };
-
-  await prisma.$transaction(async (tx) => {
-    const data = { deletedAt: now() };
-    if (kind === "unit") await tx.unit.update({ where: { id }, data });
-    else await tx.vagueTerm.update({ where: { id }, data });
-    await writeAudit(tx, {
-      actorId,
-      entity: kind,
-      entityId: id,
-      targetLabel: item.label,
-      action: "delete",
-      before: { label: item.label },
-    });
+  const ref = col(LIST_COLLECTION[kind]).doc(String(id));
+  return db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const item = snap.data() as ListItemDoc | undefined;
+    if (!item || item.deletedAt) return { ok: false as const, error: "找不到這個項目，可能已被刪除" };
+    tx.update(ref, { deletedAt: now() });
+    writeAudit(tx, { actorId, entity: kind, entityId: id, targetLabel: item.label, action: "delete", before: { label: item.label } });
+    return { ok: true as const };
   });
-  return { ok: true };
 }

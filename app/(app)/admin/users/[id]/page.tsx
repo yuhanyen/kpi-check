@@ -3,10 +3,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { DeleteLeaveButton } from "@/components/delete-leave-button";
 import { LeaveForm } from "@/components/leave-form";
-import { UserStatus } from "@/generated/prisma/enums";
+import { UserStatus } from "@/lib/enums";
 import { requireRole } from "@/lib/auth/guard";
 import { ROLES, Role } from "@/lib/auth/roles";
-import { prisma } from "@/lib/db";
+import { getUser } from "@/lib/users";
 import { formatLeaveRange, listLeaves } from "@/lib/leaves";
 import { formatTaipeiDateTime } from "@/lib/time";
 import { setUserStatusAction, updateUserAction } from "../actions";
@@ -25,7 +25,7 @@ async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["pa
   const userId = Number(id);
   if (!Number.isInteger(userId) || userId <= 0) notFound();
 
-  const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: true } });
+  const user = await getUser(userId);
   if (!user) notFound();
 
   const isActive = user.status === UserStatus.active;
@@ -46,11 +46,11 @@ async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["pa
           email: user.email,
           unit: user.unit,
           title: user.title,
-          roles: ROLES.filter((role) => user.roles.some((r) => r.role === role)),
+          roles: ROLES.filter((role) => user.roles.includes(role)),
         }}
       />
 
-      {user.roles.some((r) => r.role === Role.staff) && <LeaveSection userId={user.id} />}
+      {user.roles.includes(Role.staff) && <LeaveSection userId={user.id} />}
 
       <div className="mt-10 max-w-xl border-t border-zinc-200 pt-6 dark:border-zinc-800">
         <h2 className="text-lg font-semibold">{isActive ? "停用人員" : "重新啟用"}</h2>

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { C } from "@/lib/db";
+import type { AuditLogDoc, LeaveDoc } from "@/lib/models";
 import { Role } from "@/lib/auth/roles";
 import { cleanCalendarInput, setCalendarDay } from "@/lib/calendar";
 import { getFillRequirement } from "@/lib/fill-requirement";
@@ -13,7 +14,7 @@ import {
 } from "@/lib/leaves";
 import { setUserStatus } from "@/lib/users";
 import { resetClock, setClock } from "@/lib/time";
-import { makeUser, resetDb, taipei } from "./helpers";
+import { all, count, makeUser, resetDb, taipei } from "./helpers";
 
 // 今天設為 2026-12-07（週一）上午；前 2 個工作日為 12/04（五）、12/03（四）
 const TODAY = "2026-12-07";
@@ -39,13 +40,13 @@ describe("請假區間檢查（AC-3.4）", () => {
   it("結束日早於開始日時拒絕", async () => {
     const result = await own(staffId, "2026-12-10", "2026-12-09");
     expect(result).toEqual({ ok: false, errors: { endDate: "結束日不可早於開始日" } });
-    expect(await prisma.leave.count()).toBe(0);
+    expect(await count(C.leaves)).toBe(0);
   });
 
   it("結束日留空視為單日請假", async () => {
     const result = await own(staffId, "2026-12-10");
     expect(result.ok).toBe(true);
-    const leave = await prisma.leave.findFirstOrThrow();
+    const [leave] = await all<LeaveDoc>(C.leaves);
     expect([leave.startDate, leave.endDate]).toEqual(["2026-12-10", "2026-12-10"]);
   });
 
@@ -110,7 +111,7 @@ describe("同仁刪除請假（AC-3.5）", () => {
     const created = await own(otherId, "2026-12-10");
     if (!created.ok) throw new Error();
     expect(await deleteOwnLeave(staffId, created.leaveId)).toEqual({ ok: false, message: "找不到這筆請假" });
-    expect(await prisma.leave.count()).toBe(1);
+    expect(await count(C.leaves)).toBe(1);
   });
 });
 
@@ -122,7 +123,7 @@ describe("管理者代為設定（T2-2）", () => {
     expect((await adminUpdateLeave(adminId, created.leaveId, cleanLeaveInput({ startDate: "2026-11-20", endDate: "2026-11-27" }))).ok).toBe(true);
     expect((await adminDeleteLeave(adminId, created.leaveId)).ok).toBe(true);
 
-    const logs = await prisma.auditLog.findMany({ where: { entity: "leave" }, orderBy: { id: "asc" } });
+    const logs = await all<AuditLogDoc>(C.auditLogs, { entity: "leave" });
     expect(logs.map((log) => log.action)).toEqual(["create", "update", "delete"]);
     expect(logs.every((log) => log.actorId === adminId)).toBe(true);
     expect(logs[0].targetLabel).toBe("mei（mei@example.com）的請假");

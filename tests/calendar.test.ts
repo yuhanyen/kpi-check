@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { prisma } from "@/lib/db";
+import { C } from "@/lib/db";
+import type { AuditLogDoc, CalendarExceptionDoc } from "@/lib/models";
 import { Role } from "@/lib/auth/roles";
 import {
   clearCalendarDay,
@@ -10,7 +11,7 @@ import {
   setCalendarDay,
 } from "@/lib/calendar";
 import { addDays, dayOfWeek, daysBetween, formatDateLabel, isValidDateString } from "@/lib/time";
-import { makeUser, resetDb } from "./helpers";
+import { all, count, get, makeUser, resetDb } from "./helpers";
 
 // 2026-12-02 為週三、2026-12-05 為週六
 const WED = "2026-12-02";
@@ -96,15 +97,15 @@ describe("設定檢查", () => {
       expect(result.errors.type).toBeDefined();
       expect(result.errors.note).toBe("說明不可超過 30 字");
     }
-    expect(await prisma.calendarException.count()).toBe(0);
+    expect(await count(C.calendar)).toBe(0);
   });
 
   it("同一天再次設定時更新說明，內容相同時不重複記錄", async () => {
     await set(WED, "holiday", "原說明");
     await set(WED, "holiday", "新說明");
     await set(WED, "holiday", "新說明");
-    expect((await prisma.calendarException.findUniqueOrThrow({ where: { date: WED } })).note).toBe("新說明");
-    const logs = await prisma.auditLog.findMany({ where: { entity: "calendar" }, orderBy: { id: "asc" } });
+    expect((await get<CalendarExceptionDoc>(C.calendar, WED)).note).toBe("新說明");
+    const logs = await all<AuditLogDoc>(C.auditLogs, { entity: "calendar" });
     expect(logs.map((log) => log.action)).toEqual(["create", "update"]);
   });
 });

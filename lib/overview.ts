@@ -3,13 +3,18 @@
  * - 列出所有同仁（含停用者）的成果，可依日期區間、同仁、回應狀態、AI 問題標記篩選（AC-7.1）
  * - 預設只顯示「未回應」，依送出時間由舊到新，每頁 50 筆
  * - 主管自己的成果不列入他的「未回應」清單（AC-7.8）
+ *
+ * Firestore 查詢策略：先用最能縮小範圍、且有索引的條件取出一批（日期區間、同仁、未回應、AI 標記），
+ * 其餘條件在記憶體中篩選、排序、分頁；完全沒有篩選時才直接依送出時間分頁查詢。
  */
-import type { Prisma } from "@/generated/prisma/client";
-import { ReactionType } from "@/generated/prisma/enums";
-import { prisma } from "@/lib/db";
+import { C, col, data, rows } from "@/lib/db";
+import { ReactionType, UserStatus } from "@/lib/enums";
+import type { DayDoc, EntryDoc } from "@/lib/models";
 import { isAiFlag, type AiFlag } from "@/lib/ai/types";
 import { toAiView, type AiView } from "@/lib/ai/queue";
-import { RESPONDED_WHERE, UNRESPONDED_WHERE } from "@/lib/reviews";
+import { leaveOn } from "@/lib/leaves";
+import { entryHistory } from "@/lib/reviews";
+import { getUser, listUsers } from "@/lib/users";
 import { isValidDateString } from "@/lib/time";
 
 export const OVERVIEW_PAGE_SIZE = 50;
@@ -63,31 +68,54 @@ export function overviewQuery(filter: OverviewFilter, overrides: Partial<Record<
   return query ? `?${query}` : "";
 }
 
-function buildWhere(managerId: number, filter: OverviewFilter): Prisma.EntryWhereInput {
-  const and: Prisma.EntryWhereInput[] = [];
-  if (filter.from || filter.to) {
-    and.push({ workDate: { ...(filter.from ? { gte: filter.from } : {}), ...(filter.to ? { lte: filter.to } : {}) } });
-  }
-  if (filter.userId) and.push({ userId: filter.userId });
-  if (filter.status === "unresponded") and.push(UNRESPONDED_WHERE, { userId: { not: managerId } });
-  if (filter.status === "responded") and.push(RESPONDED_WHERE);
-  if (filter.ai === "candidate") {
-    and.push({ aiEvaluations: { some: { isLatest: true, isCandidate: true } } });
-  } else if (filter.ai) {
-    and.push({ aiEvaluations: { some: { isLatest: true, flags: { contains: `"${filter.ai}"` } } } });
-  }
-  return { AND: and };
+function matches(entry: EntryDoc, managerId: number, filter: OverviewFilter): boolean {
+  if (filter.from && entry.workDate < filter.from) return false;
+  if (filter.to && entry.workDate > filter.to) return false;
+  if (filter.userId && entry.userId !== filter.userId) return false;
+  if (filter.status === "unresponded" && (entry.responded || entry.userId === managerId)) return false;
+  if (filter.status === "responded" && !entry.responded) return false;
+  if (filter.ai === "candidate" && !entry.aiCandidate) return false;
+  if (filter.ai && filter.ai !== "candidate" && !entry.aiFlags.includes(filter.ai)) return false;
+  return true;
 }
 
-const reviewInclude = {
-  user: { select: { id: true, name: true, status: true } },
-  reactions: { include: { manager: { select: { name: true } } }, orderBy: { createdAt: "asc" as const } },
-  scoreHistory: { include: { manager: { select: { name: true } } }, orderBy: { createdAt: "asc" as const } },
-  aiEvaluations: { include: { rubricVersion: { select: { version: true } } } },
-  reads: { select: { managerId: true } },
-} satisfies Prisma.EntryInclude;
+const byCreated = (a: EntryDoc, b: EntryDoc) => a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id;
 
-type ReviewRow = Prisma.EntryGetPayload<{ include: typeof reviewInclude }>;
+/** 依篩選條件取出成果（已排序），回傳總數與這一頁。 */
+async function queryEntries(managerId: number, filter: OverviewFilter): Promise<{ total: number; page: number; pageCount: number; entries: EntryDoc[] }> {
+  const entries = col(C.entries);
+  let candidates: EntryDoc[] | null = null;
+  if (filter.from || filter.to) {
+    let query = entries.where("workDate", ">=", filter.from || "0000-00-00");
+    if (filter.to) query = query.where("workDate", "<=", filter.to);
+    candidates = rows<EntryDoc>(await query.get());
+  } else if (filter.userId) {
+    candidates = rows<EntryDoc>(await entries.where("userId", "==", filter.userId).get());
+  } else if (filter.status === "unresponded") {
+    candidates = rows<EntryDoc>(await entries.where("responded", "==", false).get());
+  } else if (filter.ai === "candidate") {
+    candidates = rows<EntryDoc>(await entries.where("aiCandidate", "==", true).get());
+  } else if (filter.ai) {
+    candidates = rows<EntryDoc>(await entries.where("aiFlags", "array-contains", filter.ai).get());
+  }
+
+  if (candidates) {
+    const filtered = candidates.filter((entry) => matches(entry, managerId, filter)).sort(byCreated);
+    const pageCount = Math.max(1, Math.ceil(filtered.length / OVERVIEW_PAGE_SIZE));
+    const page = Math.min(filter.page, pageCount);
+    return { total: filtered.length, page, pageCount, entries: filtered.slice((page - 1) * OVERVIEW_PAGE_SIZE, page * OVERVIEW_PAGE_SIZE) };
+  }
+
+  // 沒有其他篩選的「全部」或「已回應」：直接依送出時間分頁查詢
+  const base = filter.status === "responded" ? entries.where("responded", "==", true) : entries;
+  const total = (await base.count().get()).data().count;
+  const pageCount = Math.max(1, Math.ceil(total / OVERVIEW_PAGE_SIZE));
+  const page = Math.min(filter.page, pageCount);
+  const pageRows = rows<EntryDoc>(
+    await base.orderBy("createdAt").orderBy("id").offset((page - 1) * OVERVIEW_PAGE_SIZE).limit(OVERVIEW_PAGE_SIZE).get(),
+  );
+  return { total, page, pageCount, entries: pageRows };
+}
 
 export type ReviewEntry = {
   id: number;
@@ -105,100 +133,96 @@ export type ReviewEntry = {
   likeCount: number;
   likedByMe: boolean;
   starred: boolean;
-  comments: { id: number; text: string; managerName: string; createdAt: Date }[];
+  comments: { id: string; text: string; managerName: string; createdAt: Date }[];
   ai: AiView | null;
   readByMe: boolean;
   history: {
-    reactions: { id: number; type: ReactionType; comment: string | null; managerName: string; createdAt: Date; canceledAt: Date | null; viaEmail: boolean }[];
-    scores: { id: number; oldScore: number | null; newScore: number; source: string; managerName: string; createdAt: Date }[];
+    reactions: { id: string; type: ReactionType; comment: string | null; managerName: string; createdAt: Date; canceledAt: Date | null; viaEmail: boolean }[];
+    scores: { id: string; oldScore: number | null; newScore: number; source: string; managerName: string; createdAt: Date }[];
   };
 };
 
-function toReviewEntry(row: ReviewRow, managerId: number, aiEnabled: boolean): ReviewEntry {
-  const active = row.reactions.filter((r) => r.canceledAt === null);
-  return {
-    id: row.id,
-    userId: row.userId,
-    userName: row.user.name,
-    userDisabled: row.user.status === "disabled",
-    workDate: row.workDate,
-    content: row.content,
-    quantValue: row.quantValue,
-    quantUnit: row.quantUnit,
-    recommended: row.recommended,
-    createdAt: row.createdAt,
-    currentScore: row.currentScore,
-    own: row.userId === managerId,
-    likeCount: active.filter((r) => r.type === ReactionType.like).length,
-    likedByMe: active.some((r) => r.type === ReactionType.like && r.managerId === managerId),
-    starred: active.some((r) => r.type === ReactionType.star),
-    comments: active
-      .filter((r) => r.type === ReactionType.comment)
-      .map((r) => ({ id: r.id, text: r.comment ?? "", managerName: r.manager.name, createdAt: r.createdAt })),
-    // AI 關閉時主管畫面不顯示 AI 欄位（AC-11.8）
-    ai: aiEnabled ? toAiView(row.aiEvaluations) : null,
-    readByMe: row.reads.some((r) => r.managerId === managerId),
-    history: {
-      reactions: row.reactions.map((r) => ({
-        id: r.id,
-        type: r.type,
-        comment: r.comment,
-        managerName: r.manager.name,
-        createdAt: r.createdAt,
-        canceledAt: r.canceledAt,
-        viaEmail: r.viaEmail,
-      })),
-      scores: row.scoreHistory.map((s) => ({
-        id: s.id,
-        oldScore: s.oldScore,
-        newScore: s.newScore,
-        source: s.source,
-        managerName: s.manager.name,
-        createdAt: s.createdAt,
-      })),
-    },
-  };
+/** 補上畫面需要的姓名、留言與歷程。 */
+async function toReviewEntries(entries: EntryDoc[], managerId: number, aiEnabled: boolean): Promise<ReviewEntry[]> {
+  if (entries.length === 0) return [];
+  const [users, history] = await Promise.all([listUsers(), entryHistory(entries.map((e) => e.id))]);
+  const byId = new Map(users.map((u) => [u.id, u]));
+  const name = (id: number) => byId.get(id)?.name ?? "";
+  return entries.map((entry) => {
+    const reactions = history.reactions.filter((r) => r.entryId === entry.id);
+    const scores = history.scores.filter((s) => s.entryId === entry.id);
+    return {
+      id: entry.id,
+      userId: entry.userId,
+      userName: name(entry.userId),
+      userDisabled: byId.get(entry.userId)?.status === UserStatus.disabled,
+      workDate: entry.workDate,
+      content: entry.content,
+      quantValue: entry.quantValue,
+      quantUnit: entry.quantUnit,
+      recommended: entry.recommended,
+      createdAt: entry.createdAt,
+      currentScore: entry.currentScore,
+      own: entry.userId === managerId,
+      likeCount: entry.likeManagerIds.length,
+      likedByMe: entry.likeManagerIds.includes(managerId),
+      starred: entry.starred,
+      comments: reactions
+        .filter((r) => r.type === ReactionType.comment && !r.canceledAt)
+        .map((r) => ({ id: r.id, text: r.comment ?? "", managerName: name(r.managerId), createdAt: r.createdAt })),
+      // AI 關閉時主管畫面不顯示 AI 欄位（AC-11.8）
+      ai: aiEnabled ? toAiView(entry) : null,
+      readByMe: entry.readBy.includes(managerId),
+      history: {
+        reactions: reactions.map((r) => ({
+          id: r.id,
+          type: r.type,
+          comment: r.comment,
+          managerName: name(r.managerId),
+          createdAt: r.createdAt,
+          canceledAt: r.canceledAt,
+          viaEmail: r.viaEmail,
+        })),
+        scores: scores.map((s) => ({
+          id: s.id,
+          oldScore: s.oldScore,
+          newScore: s.newScore,
+          source: s.source,
+          managerName: name(s.managerId),
+          createdAt: s.createdAt,
+        })),
+      },
+    };
+  });
 }
 
 export async function listOverview(managerId: number, filter: OverviewFilter, aiEnabled: boolean) {
-  const where = buildWhere(managerId, filter);
-  const total = await prisma.entry.count({ where });
-  const pageCount = Math.max(1, Math.ceil(total / OVERVIEW_PAGE_SIZE));
-  const page = Math.min(filter.page, pageCount);
-  const rows = await prisma.entry.findMany({
-    where,
-    include: reviewInclude,
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    skip: (page - 1) * OVERVIEW_PAGE_SIZE,
-    take: OVERVIEW_PAGE_SIZE,
-  });
-  return { total, page, pageCount, entries: rows.map((row) => toReviewEntry(row, managerId, aiEnabled)) };
+  const result = await queryEntries(managerId, filter);
+  return { total: result.total, page: result.page, pageCount: result.pageCount, entries: await toReviewEntries(result.entries, managerId, aiEnabled) };
 }
 
 /** 某同仁某日的明細。 */
 export async function getReviewDay(managerId: number, userId: number, date: string, aiEnabled: boolean) {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, name: true, status: true } });
+  const user = await getUser(userId);
   if (!user) return null;
-  const rows = await prisma.entry.findMany({
-    where: { userId, workDate: date },
-    include: reviewInclude,
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const dayStatus = await prisma.dayStatus.findUnique({ where: { userId_workDate: { userId, workDate: date } } });
-  const leave = await prisma.leave.findFirst({ where: { userId, startDate: { lte: date }, endDate: { gte: date } } });
+  const entries = rows<EntryDoc>(await col(C.entries).where("userId", "==", userId).where("workDate", "==", date).get()).sort(byCreated);
+  const [reviewEntries, day, leave] = await Promise.all([
+    toReviewEntries(entries, managerId, aiEnabled),
+    col(C.days).doc(`${userId}_${date}`).get().then((snap) => data<DayDoc>(snap)),
+    leaveOn(userId, date),
+  ]);
   return {
-    user,
-    entries: rows.map((row) => toReviewEntry(row, managerId, aiEnabled)),
-    dayStatus: dayStatus?.status ?? null,
+    user: { id: user.id, name: user.name, status: user.status },
+    entries: reviewEntries,
+    dayStatus: day?.status ?? null,
     onLeave: !!leave,
   };
 }
 
-/** 篩選列的同仁選單（含停用者）。 */
+/** 篩選列的同仁選單（含停用者）：有同仁角色的人。 */
 export async function staffOptions() {
-  return prisma.user.findMany({
-    where: { entries: { some: {} } },
-    select: { id: true, name: true, status: true },
-    orderBy: { name: "asc" },
-  });
+  return (await listUsers())
+    .filter((user) => user.roles.includes("staff"))
+    .map((user) => ({ id: user.id, name: user.name, status: user.status }))
+    .sort((a, b) => a.name.localeCompare(b.name, "zh-TW"));
 }
