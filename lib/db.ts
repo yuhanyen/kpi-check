@@ -43,7 +43,11 @@ function createApp(): App {
   if (existing) return existing;
   const projectId = process.env.FIREBASE_PROJECT_ID;
   if (!projectId) throw new Error("缺少 FIREBASE_PROJECT_ID 設定，請參考 .env.example");
-  if (process.env.FIRESTORE_EMULATOR_HOST) return initializeApp({ projectId });
+  if (process.env.FIRESTORE_EMULATOR_HOST) {
+    // 本機沒有 Google Cloud 的中繼資料伺服器，關掉自動偵測，避免每次啟動都等待逾時
+    process.env.METADATA_SERVER_DETECTION ??= "none";
+    return initializeApp({ projectId });
+  }
   const json = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (!json) throw new Error("缺少 FIREBASE_SERVICE_ACCOUNT_JSON 設定（或以 FIRESTORE_EMULATOR_HOST 連到模擬器），請參考 .env.example");
   return initializeApp({ projectId, credential: cert(JSON.parse(json)) });

@@ -2,6 +2,20 @@
 // 開發伺服器網址；3000 埠被占用時可改用環境變數 E2E_BASE，例如 http://localhost:3100
 export const BASE = process.env.E2E_BASE ?? "http://localhost:3000";
 
+/**
+ * 送出請求；若沿用的連線剛好已被開發伺服器關閉（閒置後 ECONNRESET），重送一次。
+ * 這種錯誤發生在請求送達伺服器之前，重送不會造成重複處理。
+ */
+async function fetchWithRetry(url, init) {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (error?.cause?.code !== "ECONNRESET") throw error;
+    await new Promise((r) => setTimeout(r, 300));
+    return fetch(url, init);
+  }
+}
+
 export class Client {
   constructor(name) {
     this.name = name;
@@ -24,7 +38,7 @@ export class Client {
     }
   }
   async get(path) {
-    const res = await fetch(BASE + path, { headers: { cookie: this.cookieHeader() }, redirect: "manual" });
+    const res = await fetchWithRetry(BASE + path, { headers: { cookie: this.cookieHeader() }, redirect: "manual" });
     this.absorb(res);
     const html = await res.text();
     return { status: res.status, location: res.headers.get("location"), html };
@@ -32,7 +46,7 @@ export class Client {
   async post(path, fields) {
     const form = new FormData();
     for (const [k, v] of fields) form.append(k, v);
-    const res = await fetch(BASE + path, {
+    const res = await fetchWithRetry(BASE + path, {
       method: "POST",
       // 瀏覽器送出表單時會帶 Origin，Next.js 用它防止跨站請求偽造
       headers: { cookie: this.cookieHeader(), origin: BASE },
