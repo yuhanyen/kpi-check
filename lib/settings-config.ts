@@ -38,7 +38,8 @@ export function isValidTime(value: string): boolean {
   return TIME_PATTERN.test(value);
 }
 
-export type ListKind = "unit" | "vague_term";
+/** unit＝填報的量化單位、vague_term＝空泛用語、title＝人員的職稱 */
+export type ListKind = "unit" | "vague_term" | "title";
 export type ListItem = { id: number; label: string };
 
 export const DEFAULT_UNITS = ["件", "場", "人次", "份", "萬元", "%", "小時"];
@@ -47,4 +48,5 @@ export const DEFAULT_VAGUE_TERMS = ["持續辦理", "研議中", "配合辦理",
 export const LIST_CONFIG: Record<ListKind, { name: string; itemName: string; maxLength: number }> = {
   unit: { name: "單位清單", itemName: "單位", maxLength: 10 },
   vague_term: { name: "空泛用語清單", itemName: "用語", maxLength: 20 },
+  title: { name: "職稱清單", itemName: "職稱", maxLength: 50 },
 };

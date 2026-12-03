@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { C, col } from "@/lib/db";
 import type { UserDoc } from "@/lib/models";
-import { Role } from "@/lib/auth/roles";
-import { cleanUserInput, createUser, setUserStatus, updateUser, validateUserInput } from "@/lib/users";
+import { effectiveRoles, homePathFor, Role } from "@/lib/auth/roles";
+import { cleanUserInput, createUser, listOwners, setUserStatus, updateUser, validateUserInput } from "@/lib/users";
 import { resetClock, setClock } from "@/lib/time";
 import { count, get, resetDb } from "./helpers";
 
@@ -115,5 +115,67 @@ describe("停用與重新啟用（AC-2.4、AC-2.5）", () => {
     const user = await get<UserDoc>(C.users, id);
     expect(user.status).toBe("active");
     expect(user.activatedAt.toISOString()).toBe("2026-12-10T02:00:00.000Z");
+  });
+});
+
+describe("經營者：最高權限，全系統一位（AC-2.9）", () => {
+  const input = (overrides: Partial<typeof base>) => cleanUserInput({ ...base, ...overrides });
+  const rolesOf = async (id: number) => (await get<UserDoc>(C.users, id)).roles;
+
+  it("經營者自動具備主管與系統管理員的權限，不含一般同仁", () => {
+    expect(effectiveRoles([Role.owner])).toEqual(["manager", "admin", "owner"]);
+    expect(effectiveRoles([Role.staff, Role.owner])).toEqual(["staff", "manager", "admin", "owner"]);
+    expect(effectiveRoles([Role.staff])).toEqual(["staff"]);
+    expect(homePathFor([Role.owner])).toBe("/manager/today");
+  });
+
+  it("還沒有經營者時，管理員可以指定第一位；之後管理員不能再指定或修改經營者", async () => {
+    const adminId = await create({ email: "admin@example.com", roles: [Role.admin] });
+    const bossId = await create({ email: "boss@example.com", name: "老闆", roles: [Role.manager] });
+    const otherId = await create({ email: "other@example.com", roles: [Role.staff] });
+
+    expect((await updateUser(bossId, input({ email: "boss@example.com", name: "老闆", roles: ["manager", "owner"] }), adminId)).ok).toBe(true);
+    expect((await listOwners()).map((u) => u.id)).toEqual([bossId]);
+
+    const grant = await updateUser(otherId, input({ email: "other@example.com", roles: ["staff", "owner"] }), adminId);
+    expect(grant).toMatchObject({ ok: false, errors: { roles: "只有經營者可以把經營者移轉給其他人" } });
+    const edit = await updateUser(bossId, input({ email: "boss@example.com", name: "改名", roles: ["manager", "owner"] }), adminId);
+    expect(edit).toMatchObject({ ok: false, message: "只有經營者本人可以修改經營者的資料" });
+    expect((await get<UserDoc>(C.users, bossId)).name).toBe("老闆");
+  });
+
+  it("已有經營者時，不能直接新增另一位經營者", async () => {
+    await create({ email: "boss@example.com", roles: [Role.owner] });
+    const result = await createUser(input({ email: "b@example.com", roles: ["owner"] }), null);
+    expect(result.ok).toBe(false);
+    expect(await count(C.users)).toBe(1);
+  });
+
+  it("經營者把權限移轉給別人：原經營者卸下，沒有其他角色時改為主管與系統管理員，並留下稽核紀錄", async () => {
+    const bossId = await create({ email: "boss@example.com", roles: [Role.owner] });
+    const nextId = await create({ email: "next@example.com", roles: [Role.staff] });
+    const audits = await count(C.auditLogs);
+
+    expect((await updateUser(nextId, input({ email: "next@example.com", roles: ["staff", "owner"] }), bossId)).ok).toBe(true);
+    expect(await rolesOf(nextId)).toEqual(["staff", "owner"]);
+    expect(await rolesOf(bossId)).toEqual(["manager", "admin"]);
+    expect((await listOwners()).map((u) => u.id)).toEqual([nextId]);
+    expect(await count(C.auditLogs)).toBe(audits + 2);
+  });
+
+  it("經營者不能直接移除自己的經營者角色，也不能被停用", async () => {
+    const bossId = await create({ email: "boss@example.com", roles: [Role.manager, Role.owner] });
+    const remove = await updateUser(bossId, input({ email: "boss@example.com", roles: ["manager"] }), bossId);
+    expect(remove.ok).toBe(false);
+    expect(await setUserStatus(bossId, "disabled", bossId)).toMatchObject({ ok: false });
+    expect(await rolesOf(bossId)).toEqual(["manager", "owner"]);
+    // 自己的其他資料可以改
+    expect((await updateUser(bossId, input({ email: "boss@example.com", name: "新名字", roles: ["manager", "owner"] }), bossId)).ok).toBe(true);
+  });
+
+  it("停用中的人員不能擔任經營者", async () => {
+    const id = await create();
+    await setUserStatus(id, "disabled", null);
+    expect((await updateUser(id, input({ roles: ["staff", "owner"] }), null)).ok).toBe(false);
   });
 });

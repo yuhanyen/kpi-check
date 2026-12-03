@@ -18,7 +18,7 @@ import { C, closeDb, col, db, rows } from "@/lib/db";
 import { DayStatusType, UserStatus } from "@/lib/enums";
 import type { DayDoc, EntryDoc, HighlightDigestDoc, NotificationDoc } from "@/lib/models";
 import { setPassword } from "@/lib/auth/password";
-import { Role } from "@/lib/auth/roles";
+import { Role, ROLE_LABELS } from "@/lib/auth/roles";
 import { mockProvider } from "@/lib/ai/mock";
 import { setAiProviderForTest } from "@/lib/ai/provider";
 import { enqueueEvaluation, processEvaluation } from "@/lib/ai/queue";
@@ -433,7 +433,7 @@ async function main() {
   console.log("");
   console.log(production ? "模擬人員（@example.com 收不到信，無法登入）：" : `登入帳號（密碼都是 ${DEV_PASSWORD}）：`);
   for (const person of PEOPLE) {
-    const roles = person.roles.map((r) => ({ staff: "一般同仁", manager: "主管", admin: "系統管理員" })[r]).join("＋");
+    const roles = person.roles.map((r) => ROLE_LABELS[r]).join("＋");
     console.log(`  ${person.email.padEnd(22)} ${person.name}　${person.unit} ${person.title}（${roles}${person.disabled ? "，已停用" : ""}）`);
   }
 }

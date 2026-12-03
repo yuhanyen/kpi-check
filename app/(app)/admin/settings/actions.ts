@@ -53,12 +53,12 @@ export async function saveRubricAction(_prev: RubricFormState, formData: FormDat
 }
 
 function isListKind(value: unknown): value is ListKind {
-  return value === "unit" || value === "vague_term";
+  return value === "unit" || value === "vague_term" || value === "title";
 }
 
 export type ListFormState = { error?: string; label?: string; added?: string };
 
-/** 新增單位或空泛用語（AC-13.4） */
+/** 新增單位、空泛用語或職稱（AC-13.4、AC-2.8） */
 export async function addListItemAction(kind: ListKind, _prev: ListFormState, formData: FormData): Promise<ListFormState> {
   const actor = await requireWriteRole(Role.admin);
   if (!isListKind(kind)) return { error: "清單類型不正確" };
@@ -71,7 +71,7 @@ export async function addListItemAction(kind: ListKind, _prev: ListFormState, fo
   return { added: label.trim() };
 }
 
-/** 刪除單位或空泛用語（軟刪除，AC-13.4） */
+/** 刪除單位、空泛用語或職稱（軟刪除，AC-13.4、AC-2.8） */
 export async function removeListItemAction(kind: ListKind, formData: FormData): Promise<void> {
   const actor = await requireWriteRole(Role.admin);
   if (!isListKind(kind)) return;

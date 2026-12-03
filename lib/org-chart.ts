@@ -6,7 +6,7 @@ import { UserStatus } from "@/lib/enums";
 import { Role } from "@/lib/auth/roles";
 import type { DepartmentDoc, UserDoc } from "@/lib/models";
 
-export type OrgPerson = { id: number; name: string; title: string; isAdmin: boolean };
+export type OrgPerson = { id: number; name: string; title: string; isAdmin: boolean; isOwner: boolean };
 
 export type OrgUnit = {
   /** 部門（單位）名稱；沒有填單位的人歸在 NO_UNIT */
@@ -63,11 +63,13 @@ export function buildOrgChart(departments: readonly OrgDepartment[], users: read
         loose.set(name, unit);
       }
     }
-    const person: OrgPerson = { id: user.id, name: user.name, title: user.title, isAdmin: user.roles.includes(Role.admin) };
-    (user.roles.includes(Role.manager) ? unit.managers : unit.members).push(person);
+    const isOwner = user.roles.includes(Role.owner);
+    const person: OrgPerson = { id: user.id, name: user.name, title: user.title, isAdmin: user.roles.includes(Role.admin), isOwner };
+    // 經營者與主管排在部門的上層
+    (isOwner || user.roles.includes(Role.manager) ? unit.managers : unit.members).push(person);
   }
   for (const unit of [...nodes.values(), ...loose.values()]) {
-    unit.managers.sort(byName);
+    unit.managers.sort((a, b) => Number(b.isOwner) - Number(a.isOwner) || byName(a, b));
     unit.members.sort(byName);
   }
 

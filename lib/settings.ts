@@ -80,7 +80,7 @@ export async function updateSettings(
 
 /** 已建立過預設清單的標記；有此標記後，即使管理員刪光清單也不會再補回預設值。 */
 const LIST_SEED_KEY = "lists.seeded";
-const LIST_COLLECTION: Record<ListKind, string> = { unit: C.units, vague_term: C.vagueTerms };
+const LIST_COLLECTION: Record<ListKind, string> = { unit: C.units, vague_term: C.vagueTerms, title: C.titles };
 
 /** 第一次讀取清單時建立預設值（附錄 B）。標記與清單在同一個交易中建立，同時有兩個請求也只會建立一次。 */
 async function ensureListDefaults(): Promise<void> {

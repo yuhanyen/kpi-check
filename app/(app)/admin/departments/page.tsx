@@ -5,7 +5,10 @@ import { linkClass } from "@/components/ui";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import { departmentOptions, listDepartments } from "@/lib/departments";
+import { LIST_CONFIG, listItems } from "@/lib/settings";
 import { listUsers } from "@/lib/users";
+import { addListItemAction, removeListItemAction } from "../settings/actions";
+import { ListEditor } from "../settings/list-editor";
 import { createDepartmentAction } from "./actions";
 import { DepartmentForm } from "./department-form";
 
@@ -16,7 +19,7 @@ export const metadata: Metadata = {
 /** 組織架構：企業與各層部門的清單，以及新增部門。 */
 async function Departments() {
   await requireRole(Role.admin);
-  const [departments, users] = await Promise.all([listDepartments(), listUsers()]);
+  const [departments, users, titles] = await Promise.all([listDepartments(), listUsers(), listItems("title")]);
   const options = departmentOptions(departments);
 
   // 各部門的人數（含停用，因為有人員的部門不能刪）
@@ -68,6 +71,22 @@ async function Departments() {
 
       <h2 className="mt-10 mb-4 text-lg font-semibold">新增部門</h2>
       <DepartmentForm mode="create" action={createDepartmentAction} parents={options} />
+
+      <section aria-labelledby="title-heading" className="mt-10 max-w-3xl border-t border-zinc-200 pt-6 dark:border-zinc-800">
+        <h2 id="title-heading" className="text-lg font-semibold">
+          {LIST_CONFIG.title.name}
+        </h2>
+        <p className="mt-1 mb-4 text-sm text-zinc-500">
+          編輯人員時「職稱」可選的項目。還沒有任何職稱時，人員的職稱維持自由填寫。刪除後，已使用該職稱的人員仍保留原本的職稱。
+        </p>
+        <ListEditor
+          id="title"
+          itemName={LIST_CONFIG.title.itemName}
+          items={titles}
+          addAction={addListItemAction.bind(null, "title")}
+          removeAction={removeListItemAction.bind(null, "title")}
+        />
+      </section>
     </>
   );
 }

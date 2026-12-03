@@ -129,3 +129,18 @@ describe("單位與空泛用語可增刪（AC-13.4）", () => {
     expect(logs.map((l) => [l.action, l.targetLabel])).toEqual([["create", "規劃中"], ["delete", "規劃中"]]);
   });
 });
+
+describe("職稱清單可增刪（AC-2.8）", () => {
+  it("預設沒有職稱；新增、重複、刪除", async () => {
+    expect(await listItems("title")).toEqual([]);
+    expect(await addListItem("title", adminId, " 處長 ")).toEqual({ ok: true });
+    expect(await addListItem("title", adminId, "專員")).toEqual({ ok: true });
+    expect((await addListItem("title", adminId, "處長")).ok).toBe(false);
+    const items = await listItems("title");
+    expect(items.map((i) => i.label)).toEqual(["處長", "專員"]);
+    expect(await removeListItem("title", adminId, items[0].id)).toEqual({ ok: true });
+    expect((await listItems("title")).map((i) => i.label)).toEqual(["專員"]);
+    // 與量化單位清單互不影響
+    expect((await listItems("unit")).length).toBe(7);
+  });
+});

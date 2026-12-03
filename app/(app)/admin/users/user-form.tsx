@@ -8,7 +8,7 @@ import {
   linkClass,
   primaryButtonClass,
 } from "@/components/ui";
-import { ROLE_LABELS, ROLES } from "@/lib/auth/roles";
+import { Role, ROLE_LABELS, ROLES } from "@/lib/auth/roles";
 import type { UserFormState } from "./actions";
 import type { UserInput } from "@/lib/users";
 import type { DepartmentOption } from "@/lib/departments";
@@ -19,6 +19,12 @@ type Props = {
   initial?: UserInput;
   /** 組織架構的部門（依樹狀順序）。有設定時「單位」改用下拉選單；沒有設定時維持自由填寫 */
   departments?: DepartmentOption[];
+  /** 職稱清單（系統管理員在組織架構頁維護）。有設定時「職稱」改用下拉選單 */
+  titles?: string[];
+  /** 「經營者」不能在這裡勾選或取消時的原因（例如已有經營者而操作者不是經營者）；可以變更時不傳 */
+  ownerLock?: string;
+  /** 勾選「經營者」會發生什麼事的說明（例如會從誰移轉過來） */
+  ownerHint?: string;
 };
 
 const EMPTY: UserInput = { name: "", email: "", unit: "", title: "", roles: [] };
@@ -30,7 +36,7 @@ const TEXT_FIELDS: { name: "name" | "email" | "unit" | "title"; label: string; r
   { name: "title", label: "職稱" },
 ];
 
-export function UserForm({ mode, action, initial, departments = [] }: Props) {
+export function UserForm({ mode, action, initial, departments = [], titles = [], ownerLock, ownerHint }: Props) {
   const [state, formAction, pending] = useActionState(action, { values: initial });
   const values = state.values ?? initial ?? EMPTY;
   const errors = state.errors ?? {};
@@ -40,29 +46,40 @@ export function UserForm({ mode, action, initial, departments = [] }: Props) {
       {TEXT_FIELDS.map((field) => {
         const id = `user-${field.name}`;
         const error = errors[field.name];
-        if (field.name === "unit" && departments.length > 0) {
-          // 原本填的單位不在組織架構裡時仍保留為選項，避免一存檔就被清掉
-          const legacy = values.unit && !departments.some((dept) => dept.name === values.unit);
+        // 單位、職稱由系統管理員在「組織架構」維護：有清單時用下拉選單，還沒建立清單時維持自由填寫
+        const options =
+          field.name === "unit"
+            ? departments.map((dept) => ({ value: dept.name, label: `${"　".repeat(dept.depth)}${dept.name}` }))
+            : field.name === "title"
+              ? titles.map((title) => ({ value: title, label: title }))
+              : [];
+        if (options.length > 0) {
+          const value = values[field.name];
+          // 原本填的值不在清單裡時仍保留為選項，避免一存檔就被清掉
+          const legacy = value && !options.some((option) => option.value === value);
           return (
             <div key={field.name}>
               <label htmlFor={id} className="block font-medium">
-                部門
+                {field.name === "unit" ? "部門" : field.label}
               </label>
               <select
-                key={values.unit}
+                key={value}
                 id={id}
-                name="unit"
-                defaultValue={values.unit}
+                name={field.name}
+                defaultValue={value}
                 aria-invalid={error ? true : undefined}
                 aria-describedby={error ? `${id}-error` : undefined}
                 className={`${inputClass} min-h-11`}
               >
                 <option value="">（未設定）</option>
-                {legacy && <option value={values.unit}>{values.unit}（不在組織架構中）</option>}
-                {departments.map((dept) => (
-                  <option key={dept.id} value={dept.name}>
-                    {"　".repeat(dept.depth)}
-                    {dept.name}
+                {legacy && (
+                  <option value={value}>
+                    {value}（{field.name === "unit" ? "不在組織架構中" : "不在職稱清單中"}）
+                  </option>
+                )}
+                {options.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
               </select>
@@ -105,19 +122,29 @@ export function UserForm({ mode, action, initial, departments = [] }: Props) {
           <span className="ml-2 text-sm font-normal text-zinc-500">可複選</span>
         </legend>
         <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
-          {ROLES.map((role) => (
-            <label key={role} className="inline-flex min-h-11 items-center gap-2">
-              <input
-                type="checkbox"
-                name="roles"
-                value={role}
-                defaultChecked={values.roles.includes(role)}
-                className="h-5 w-5"
-              />
-              {ROLE_LABELS[role]}
-            </label>
-          ))}
+          {ROLES.map((role) => {
+            const locked = role === Role.owner && Boolean(ownerLock);
+            const checked = values.roles.includes(role);
+            return (
+              <label key={role} className={`inline-flex min-h-11 items-center gap-2 ${locked ? "text-zinc-500" : ""}`}>
+                <input
+                  type="checkbox"
+                  name={locked ? undefined : "roles"}
+                  value={role}
+                  defaultChecked={checked}
+                  disabled={locked}
+                  className="h-5 w-5"
+                />
+                {/* 停用的核取方塊不會送出，鎖定時用隱藏欄位保留原本的值 */}
+                {locked && checked && <input type="hidden" name="roles" value={role} />}
+                {ROLE_LABELS[role]}
+              </label>
+            );
+          })}
         </div>
+        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400" data-testid="owner-note">
+          經營者是最高權限，全系統只有一位，可使用主管與系統管理的所有功能。{ownerLock ?? ownerHint}
+        </p>
         {errors.roles && (
           <p id="user-roles-error" className={fieldErrorClass}>
             {errors.roles}

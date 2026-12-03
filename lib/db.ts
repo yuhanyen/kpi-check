@@ -22,6 +22,7 @@ export const C = {
   settings: "settings",
   departments: "departments",
   units: "units",
+  titles: "titles",
   vagueTerms: "vagueTerms",
   auditLogs: "auditLogs",
   days: "days",

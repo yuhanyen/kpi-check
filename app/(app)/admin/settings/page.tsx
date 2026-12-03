@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import { getLatestRubric } from "@/lib/rubric";
-import { getSettings, LIST_CONFIG, listItems, type ListKind } from "@/lib/settings";
+import { getSettings, LIST_CONFIG, listItems } from "@/lib/settings";
 import { addListItemAction, removeListItemAction, saveRubricAction, updateSettingsAction } from "./actions";
 import { ListEditor } from "./list-editor";
 import { RubricForm } from "./rubric-form";
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   title: "系統設定｜每日工作成果填報系統",
 };
 
-const LIST_HINTS: Record<ListKind, string> = {
+const LIST_HINTS: Record<"unit" | "vague_term", string> = {
   unit: "填報時的量化單位選項。填報頁另有固定的「其他（自行填寫）」。刪除後，已使用該單位的成果仍照常顯示。",
   vague_term: "填報內容含有這些詞時，會提示同仁補上具體進度（只提示，不阻擋送出）。",
 };
@@ -27,7 +27,7 @@ async function SettingsContent() {
     listItems("vague_term"),
     getLatestRubric(),
   ]);
-  const lists: { kind: ListKind; items: typeof units }[] = [
+  const lists: { kind: "unit" | "vague_term"; items: typeof units }[] = [
     { kind: "unit", items: units },
     { kind: "vague_term", items: vagueTerms },
   ];

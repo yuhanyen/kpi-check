@@ -6,7 +6,8 @@ import { LeaveForm } from "@/components/leave-form";
 import { UserStatus } from "@/lib/enums";
 import { requireRole } from "@/lib/auth/guard";
 import { ROLES, Role } from "@/lib/auth/roles";
-import { getUser } from "@/lib/users";
+import { getUser, listOwners } from "@/lib/users";
+import { listItems } from "@/lib/settings";
 import { departmentOptions, listDepartments } from "@/lib/departments";
 import { formatLeaveRange, listLeaves } from "@/lib/leaves";
 import { formatTaipeiDateTime } from "@/lib/time";
@@ -36,6 +37,23 @@ async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["pa
   const isActive = user.status === UserStatus.active;
   const nextStatus = isActive ? UserStatus.disabled : UserStatus.active;
 
+  // 經營者（AC-2.9）：只有經營者能改自己的資料、能移轉給別人；還沒有經營者時，管理員可以指定第一位
+  const [departments, titles, owners] = await Promise.all([listDepartments(), listItems("title"), listOwners()]);
+  const isOwner = user.roles.includes(Role.owner);
+  const actorIsOwner = owners.some((owner) => owner.id === admin.id);
+  const ownerNames = owners.map((owner) => owner.name).join("、");
+  const ownerLock = isOwner
+    ? "要換人時，請到接任者的資料勾選「經營者」，權限會移轉過去。"
+    : !isActive
+      ? "停用中的人員不能擔任經營者。"
+      : owners.length > 0 && !actorIsOwner
+        ? `目前的經營者是${ownerNames}，只有經營者可以移轉。`
+        : undefined;
+  const ownerHint =
+    owners.length > 0
+      ? `勾選後儲存，經營者會從${ownerNames}移轉給這位人員，${ownerNames}不再是經營者。`
+      : "目前還沒有經營者，可以在這裡指定第一位。";
+
   return (
     <>
       <h1 className="text-2xl font-semibold">編輯人員</h1>
@@ -43,10 +61,19 @@ async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["pa
         狀態：{isActive ? "啟用" : "停用"}｜啟用日：{formatTaipeiDateTime(user.activatedAt)}
       </p>
 
+      {isOwner && !actorIsOwner && (
+        <p className="mt-4 max-w-xl rounded-md bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100" data-testid="owner-readonly">
+          這位是經營者。只有經營者本人可以修改這份資料，你的變更不會被儲存。
+        </p>
+      )}
+
       <UserForm
         mode="edit"
         action={updateUserAction.bind(null, user.id)}
-        departments={departmentOptions(await listDepartments())}
+        departments={departmentOptions(departments)}
+        titles={titles.map((item) => item.label)}
+        ownerLock={ownerLock}
+        ownerHint={ownerHint}
         initial={{
           name: user.name,
           email: user.email,
@@ -75,7 +102,11 @@ async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["pa
             ? "停用後無法登入、不再收到系統信件，也不列入填報率；歷史填報會保留。"
             : "重新啟用後，自今天起恢復登入、填報與收信。"}
         </p>
-        <StatusForm isActive={isActive} action={setUserStatusAction.bind(null, user.id, nextStatus)} />
+        {isOwner ? (
+          <p className="text-zinc-600 dark:text-zinc-400">經營者不能停用。要停用這個帳號，請先把經營者移轉給另一位人員。</p>
+        ) : (
+          <StatusForm isActive={isActive} action={setUserStatusAction.bind(null, user.id, nextStatus)} />
+        )}
       </div>
     </>
   );

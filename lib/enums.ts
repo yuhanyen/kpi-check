@@ -7,7 +7,7 @@ function values<const T extends string>(...items: T[]): { readonly [K in T]: K }
   return Object.fromEntries(items.map((item) => [item, item])) as { readonly [K in T]: K };
 }
 
-export const Role = values("staff", "manager", "admin");
+export const Role = values("staff", "manager", "admin", "owner");
 export type Role = (typeof Role)[keyof typeof Role];
 
 export const UserStatus = values("active", "disabled");
