@@ -1,5 +1,5 @@
 /**
- * 建立系統管理者（task.md T1-1）。
+ * 建立系統管理員（task.md T1-1）。
  * 用法：npm run create-admin -- --name 王小明 --email a@example.com
  */
 import "dotenv/config";
@@ -33,7 +33,7 @@ async function main() {
     return;
   }
 
-  console.log(`已建立系統管理者：${input.name}（${input.email}），編號 ${result.userId}`);
+  console.log(`已建立系統管理員：${input.name}（${input.email}），編號 ${result.userId}`);
   console.log("請到登入頁輸入此 Email 取得登入連結。");
 }
 

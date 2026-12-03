@@ -186,7 +186,7 @@ async function rubricForm(overrides) {
 res = await rubricForm({ score3Meaning: "" });
 check("評分標準意義空白：拒絕並標在欄位", state(res).includes('"score3Meaning":"請填寫 3 分的意義"'));
 res = await rubricForm({ score4Meaning: "成果明確，有量化數字或具體產出" });
-check("管理者編輯評分標準：存為第 2 版", state(res).includes("已儲存為第 2 版"));
+check("管理員編輯評分標準：存為第 2 版", state(res).includes("已儲存為第 2 版"));
 res = await rubricForm({ score1Example: "「持續辦理相關業務中」" });
 check("再次編輯：存為第 3 版", state(res).includes("已儲存為第 3 版"));
 check("AC-13.3 資料庫保留 3 個版本", (await checkDb("rubric-versions")) === 3);
@@ -384,7 +384,7 @@ const names = [...metrics.html.matchAll(/<tr data-user-id="\d+"><td[^>]*>([^<]+)
 check("AC-12.3 同仁填報狀況表依姓名排序", names.length >= 5 && JSON.stringify(names) === JSON.stringify([...names].sort((x, y) => x.localeCompare(y, "zh-TW"))), names.join("、"));
 check("AC-12.3 不提供依填報率排名的排序（沒有排序連結）", !metrics.html.includes("sort=") && !/<th[^>]*>\s*<a/.test(metrics.html));
 check("AC-12.4 同仁不能開啟儀表板", forbidden(await a.get("/manager/metrics")));
-check("管理者可以開啟儀表板", text((await admin.get("/manager/metrics?period=month")).html).includes("指標儀表板"));
+check("管理員可以開啟儀表板", text((await admin.get("/manager/metrics?period=month")).html).includes("指標儀表板"));
 const badPeriod = await boss.get("/manager/metrics?period=custom&from=2026-12-10&to=2026-12-01");
 check("自訂區間起訖顛倒：提示", text(badPeriod.html).includes("結束日不可早於開始日"));
 

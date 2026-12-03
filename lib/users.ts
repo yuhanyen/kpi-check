@@ -162,13 +162,13 @@ export async function createUser(input: UserInput, actorId: number | null): Prom
   });
 }
 
-/** 除了指定人員以外，還有幾位啟用中的系統管理者。 */
+/** 除了指定人員以外，還有幾位啟用中的系統管理員。 */
 async function countOtherActiveAdmins(excludeUserId: number): Promise<number> {
   const admins = await col(C.users).where("roles", "array-contains", Role.admin).where("status", "==", UserStatus.active).get();
   return admins.docs.filter((doc) => doc.id !== String(excludeUserId)).length;
 }
 
-const LAST_ADMIN_MESSAGE = "這是最後一位系統管理者，不能停用或移除管理者角色。請先指定另一位系統管理者。";
+const LAST_ADMIN_MESSAGE = "這是最後一位系統管理員，不能停用或移除管理員角色。請先指定另一位系統管理員。";
 
 /** 編輯人員（AC-2.3、AC-2.6）。 */
 export async function updateUser(userId: number, input: UserInput, actorId: number | null): Promise<UserResult> {

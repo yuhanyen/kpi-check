@@ -65,14 +65,14 @@ async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["pa
   );
 }
 
-/** 代為設定請假（T2-2）。管理者可修改已開始或已過去的請假。 */
+/** 代為設定請假（T2-2）。管理員可修改已開始或已過去的請假。 */
 async function LeaveSection({ userId }: { userId: number }) {
   const leaves = await listLeaves(userId);
   return (
     <div className="mt-10 max-w-3xl border-t border-zinc-200 pt-6 dark:border-zinc-800">
       <h2 className="text-lg font-semibold">請假</h2>
       <p className="mt-1 mb-4 text-sm text-zinc-600 dark:text-zinc-400">
-        請假期間的工作日不寄催填信、不計入應填日。管理者可代為新增，並可修改或刪除任何請假（包含已開始或已過去的）。
+        請假期間的工作日不寄催填信、不計入應填日。管理員可代為新增，並可修改或刪除任何請假（包含已開始或已過去的）。
       </p>
 
       {leaves.length === 0 ? (
@@ -84,7 +84,7 @@ async function LeaveSection({ userId }: { userId: number }) {
               <div>
                 <p className="mb-2 text-sm text-zinc-500">
                   {formatLeaveRange(leave)}
-                  {leave.createdById === userId ? "（本人設定）" : "（管理者設定）"}
+                  {leave.createdById === userId ? "（本人設定）" : "（管理員設定）"}
                 </p>
                 <LeaveForm
                   id={`leave-${leave.id}`}

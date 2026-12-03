@@ -76,7 +76,7 @@ kpi-check/
 │  ├─ jobs/             # 催填、總集合、回饋、週亮點、AI 佇列、重試
 │  └─ metrics.ts        # 指標計算
 ├─ worker/index.ts      # worker 進入點
-├─ scripts/             # CLI：建立管理者、執行指定工作、啟動與清空模擬器
+├─ scripts/             # CLI：建立管理員、執行指定工作、啟動與清空模擬器
 ├─ lib/db.ts、lib/models.ts、lib/enums.ts  # Firestore 連線、各集合的文件格式、列舉值
 ├─ firebase.json、firestore.rules、firestore.indexes.json
 ├─ tests/
@@ -191,7 +191,7 @@ kpi-check/
 | `npm run lint` | ESLint |
 | `npm test` | Vitest 單元測試 |
 | `npm run mail:test` | 寄一封測試信到開發信箱（/dev/mailbox） |
-| `npm run create-admin -- --name 王小明 --email a@example.com` | 建立系統管理者（T1-1） |
+| `npm run create-admin -- --name 王小明 --email a@example.com` | 建立系統管理員（T1-1） |
 | `npm run worker` | 排程 worker：每分鐘執行到時間的寄信、AI 初評佇列、寄信重試（T6-2） |
 | `npm run job -- <工作> --at "2026-12-05T16:30" [--force]` | 以指定的台灣時間執行排程工作：reminder、digest、feedback、highlight、ai、retry、due（T6-2） |
 | `npm run ai:samples` | 以 `.env` 的 AI 供應商跑 10 筆測試成果，輸出結果表（T5-3） |
@@ -212,7 +212,7 @@ kpi-check/
 - **工作日與應填判斷只有一份**：`lib/calendar.ts`（`isWorkday`、`listWorkdays`、`previousWorkdays`；批次計算先 `getCalendarExceptions` 再用 `isWorkdayWith`）與 `lib/fill-requirement.ts`（`getFillRequirement`；批次計算用純函式 `evaluateFillRequirement`）。催填、總集合、週亮點、指標都呼叫這裡，不各自計算。
 - **日期字串**：工作日期一律存台灣日期 `YYYY-MM-DD`，加減與星期用 `lib/time.ts` 的 `addDays`、`dayOfWeek` 等（以 UTC 午夜計算，不受伺服器時區影響）。
 - **商業規則用到的時間戳記**：要由程式以 `now()` 寫入（例如請假的 `createdAt`），不要用資料庫預設時間，否則測試與指定日期指令替換時鐘後判斷會錯。
-- **稽核紀錄**：管理者的變更在 `lib/` 的資料函式內，與變更放在同一個交易中呼叫 `writeAudit()`；只記有變動的欄位（`changedFields()`），沒有變動不記錄。資料函式的 `actorId` 參數為 null 時代表系統指令。
+- **稽核紀錄**：管理員的變更在 `lib/` 的資料函式內，與變更放在同一個交易中呼叫 `writeAudit()`；只記有變動的欄位（`changedFields()`），沒有變動不記錄。資料函式的 `actorId` 參數為 null 時代表系統指令。
 - **畫面元件不可引用含資料庫存取的模組**：Client Component 需要的常數與型別放在不含資料庫的檔案（例如 `lib/settings-config.ts`），只引用型別時用 `import type`。
 - **變更後更新畫面**：Server Action 成功後回傳結果的，呼叫 `refresh()`（`next/cache`）；要換頁的用 `redirect()`。
 - **列表中的刪除按鈕**：要刪除的編號以表單欄位送出，伺服器端一律重新確認擁有者；不是本人的資料回「找不到」，不透露是否存在（AC-1.5）。

@@ -115,7 +115,7 @@ for (const path of ["/admin/users/new", "/staff"]) {
 const countAfter = (text((await admin.get("/admin/users")).html).match(/編輯/g) ?? []).length;
 check("AC-1.4 越權呼叫沒有新增任何人員", countBefore === countAfter && !text((await admin.get("/admin/users")).html).includes("越權者"));
 
-const adminId = await userIdByName(admin, "系統管理者");
+const adminId = await userIdByName(admin, "系統管理員");
 const adminEdit = await admin.get(`/admin/users/${adminId}`);
 const statusFields = formWith(adminEdit.html, "停用此人員");
 for (const path of [`/admin/users/${adminId}`, "/staff"]) {
@@ -123,12 +123,12 @@ for (const path of [`/admin/users/${adminId}`, "/staff"]) {
   check(`AC-1.4 同仁直接呼叫「停用人員」API（POST ${path}）：被拒絕`, rejected(attackStatus),
     `status=${attackStatus.status} location=${attackStatus.location}`);
 }
-check("AC-1.4 越權停用沒有生效（管理者仍為啟用）", text((await admin.get(`/admin/users/${adminId}`)).html).includes("狀態：啟用"));
+check("AC-1.4 越權停用沒有生效（管理員仍為啟用）", text((await admin.get(`/admin/users/${adminId}`)).html).includes("狀態：啟用"));
 
 const { client: chen } = await loginAs("chen@example.com");
 check("主管首頁導向 /manager", redirectTarget(await chen.get("/")) === "/manager");
 check("主管可開啟 /manager", text((await chen.get("/manager")).html).includes("填報總覽"));
-check("主管（無同仁、管理者角色）不能開 /staff、/admin",
+check("主管（無同仁、管理員角色）不能開 /staff、/admin",
   redirectTarget(await chen.get("/staff")) === "/forbidden" && redirectTarget(await chen.get("/admin")) === "/forbidden");
 
 for (const path of ["/staff", "/manager", "/admin/users"]) {
@@ -144,7 +144,7 @@ const replay = new Client("replay");
 replay.cookies.set("kpi_session", oldCookie.split("=")[1]);
 check("AC-1.6 登出後，舊 cookie 也不能再用", redirectTarget(await replay.get("/staff")) === "/login");
 
-// ───────── T1-4 停用、重新啟用、最後一位管理者 ─────────
+// ───────── T1-4 停用、重新啟用、最後一位管理員 ─────────
 console.log("\n=== T1-4 停用與重新啟用 ===");
 
 const { client: mei2 } = await loginAs("mei@example.com");
@@ -167,20 +167,20 @@ const { res: meiRelogin } = await loginAs("mei@example.com");
 check("AC-2.5 重新啟用後可以登入", meiRelogin.status === 303 && meiRelogin.location === "/");
 
 const selfDisable = await admin.post(`/admin/users/${adminId}`, formWith(adminEdit.html, "停用此人員"));
-check("AC-2.6 不能停用最後一位管理者：伺服器回傳錯誤", actionState(selfDisable.html).includes('"error":"這是最後一位系統管理者'));
+check("AC-2.6 不能停用最後一位管理員：伺服器回傳錯誤", actionState(selfDisable.html).includes('"error":"這是最後一位系統管理員'));
 const removeRole = await admin.post(`/admin/users/${adminId}`, [
-  ...formWith(adminEdit.html, 'name="email"'), ["name", "系統管理者"], ["email", "admin@example.com"], ["roles", "staff"],
+  ...formWith(adminEdit.html, 'name="email"'), ["name", "系統管理員"], ["email", "admin@example.com"], ["roles", "staff"],
 ]);
-check("AC-2.6 不能移除最後一位管理者的管理者角色：伺服器回傳錯誤",
-  actionState(removeRole.html).includes('"roles":"這是最後一位系統管理者'));
-check("AC-2.6 管理者仍為啟用且保有管理者角色", /系統管理者.*admin@example\.com.*系統管理者.*啟用/.test(text((await admin.get("/admin/users")).html)));
-check("管理者仍可正常使用", text((await admin.get("/admin/users")).html).includes("人員管理"));
+check("AC-2.6 不能移除最後一位管理員的管理員角色：伺服器回傳錯誤",
+  actionState(removeRole.html).includes('"roles":"這是最後一位系統管理員'));
+check("AC-2.6 管理員仍為啟用且保有管理員角色", /系統管理員.*admin@example\.com.*系統管理員.*啟用/.test(text((await admin.get("/admin/users")).html)));
+check("管理員仍可正常使用", text((await admin.get("/admin/users")).html).includes("人員管理"));
 
 const editOk = await admin.post(`/admin/users/${meiId}`, [
   ...formWith(meiEdit2.html, 'name="email"'), ["name", "王小美"], ["email", "mei@example.com"], ["unit", "企劃組"], ["title", "組長"],
   ["roles", "staff"], ["roles", "manager"],
 ]);
 check("編輯人員：伺服器回傳「已儲存」", actionState(editOk.html).includes('"saved":true'));
-check("編輯人員：名單顯示新職稱與角色", /王小美.*組長.*同仁、主管/.test(text((await admin.get("/admin/users")).html)));
+check("編輯人員：名單顯示新職稱與角色", /王小美.*組長.*一般同仁、主管/.test(text((await admin.get("/admin/users")).html)));
 
 summary();

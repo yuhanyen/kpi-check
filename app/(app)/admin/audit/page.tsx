@@ -29,7 +29,7 @@ async function AuditTable({ searchParams }: { searchParams: PageProps<"/admin/au
     <>
       <h1 className="text-2xl font-semibold">稽核紀錄</h1>
       <p className="mt-2 text-zinc-600 dark:text-zinc-400">
-        管理者對人員、請假、行事曆、系統設定的每次變更，最新的在最上面。共 {total} 筆。
+        管理員對人員、請假、行事曆、系統設定的每次變更，最新的在最上面。共 {total} 筆。
       </p>
 
       {logs.length === 0 ? (

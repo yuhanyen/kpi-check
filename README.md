@@ -60,7 +60,7 @@ npm run worker   # 排程：每分鐘寄出到時間的信、處理 AI 初評與
    `firebase deploy --only firestore:rules,firestore:indexes --project <專案代號>`
 3. 在主機（例如 Render 的 Environment）設定上一節的環境變數：`FIREBASE_PROJECT_ID`、`FIREBASE_SERVICE_ACCOUNT_JSON`、`APP_BASE_URL`、`SESSION_SECRET`、`MAIL_MODE=smtp` 與 `SMTP_*`、`MAIL_FROM`；不要設定 `FIRESTORE_EMULATOR_HOST`。
 4. Build 指令 `npm install && npm run build`，Start 指令 `npm run start`；排程另開一個常駐程序執行 `npm run worker`。
-5. 建立第一位管理者：在本機暫時把 `.env` 換成正式環境的 Firestore 設定後執行 `npm run create-admin -- --name … --email …`。
+5. 建立第一位管理員：在本機暫時把 `.env` 換成正式環境的 Firestore 設定後執行 `npm run create-admin -- --name … --email …`。
 
 ## 排程與指定日期執行
 

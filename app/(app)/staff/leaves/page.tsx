@@ -23,7 +23,7 @@ async function LeaveContent() {
       <h1 className="text-2xl font-semibold">請假設定</h1>
       <p className="mt-2 max-w-2xl text-zinc-600 dark:text-zinc-400">
         請假期間的工作日不會收到催填信，也不計入應填日。
-        可設定 {formatDateLabel(earliest)} 以後的請假；更早的日期請洽系統管理者。
+        可設定 {formatDateLabel(earliest)} 以後的請假；更早的日期請洽系統管理員。
       </p>
 
       <div className="mt-6 max-w-xl">
@@ -32,7 +32,7 @@ async function LeaveContent() {
 
       <h2 className="mt-10 text-lg font-semibold">我的請假</h2>
       <p className="mt-1 text-sm text-zinc-500">
-        尚未開始的請假可以自行刪除；今天才設定的今天單日請假，今天內也可以取消。其他已開始或已過去的請假，請洽系統管理者修改。
+        尚未開始的請假可以自行刪除；今天才設定的今天單日請假，今天內也可以取消。其他已開始或已過去的請假，請洽系統管理員修改。
       </p>
       {leaves.length === 0 ? (
         <p className="mt-4 text-zinc-500">目前沒有請假紀錄。</p>
@@ -45,7 +45,7 @@ async function LeaveContent() {
                 <span>
                   {range}
                   {leave.createdById !== user.id && (
-                    <span className="ml-2 text-sm text-zinc-500">（系統管理者設定）</span>
+                    <span className="ml-2 text-sm text-zinc-500">（系統管理員設定）</span>
                   )}
                 </span>
                 {canStaffDelete(leave, user.id, today) ? (

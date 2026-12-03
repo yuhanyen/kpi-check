@@ -11,7 +11,7 @@ import { all, count, makeUser, resetDb } from "./helpers";
 let adminId: number;
 beforeEach(async () => {
   await resetDb();
-  adminId = await makeUser("admin@example.com", [Role.admin], "管理者");
+  adminId = await makeUser("admin@example.com", [Role.admin], "管理員");
 });
 
 describe("人員變更的稽核紀錄", () => {
@@ -19,7 +19,7 @@ describe("人員變更的稽核紀錄", () => {
     const [log] = await all<AuditLogDoc>(C.auditLogs, { entity: "user", entityId: String(adminId) });
     expect(log.action).toBe("create");
     expect(log.actorId).toBeNull();
-    expect(log.targetLabel).toBe("管理者（admin@example.com）");
+    expect(log.targetLabel).toBe("管理員（admin@example.com）");
   });
 
   it("編輯只記有變動的欄位；沒有變動不記錄", async () => {
@@ -33,7 +33,7 @@ describe("人員變更的稽核紀錄", () => {
     expect(logs[0].actorId).toBe(adminId);
     expect(describeChanges(logs[0])).toEqual([
       { field: "單位", before: "（空白）", after: "企劃組" },
-      { field: "角色", before: "同仁", after: "同仁、主管" },
+      { field: "角色", before: "一般同仁", after: "一般同仁、主管" },
     ]);
   });
 

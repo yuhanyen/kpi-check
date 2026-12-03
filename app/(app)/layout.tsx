@@ -16,6 +16,7 @@ const NAV_ITEMS: NavItem[] = [
   { roles: [Role.staff], label: "通知", href: "/staff/notifications" },
   { roles: [Role.staff], label: "請假", href: "/staff/leaves" },
   { roles: [Role.manager], label: "填報總覽", href: "/manager" },
+  { roles: [Role.manager], label: "繳交狀態", href: "/manager/status" },
   { roles: [Role.manager, Role.admin], label: "指標", href: "/manager/metrics" },
   { roles: [Role.admin], label: "系統管理", href: "/admin" },
   { roles: "all", label: "評分標準", href: "/rubric" },

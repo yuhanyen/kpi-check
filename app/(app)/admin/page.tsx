@@ -13,7 +13,7 @@ const ITEMS = [
   { href: "/admin/calendar", label: "行事曆", description: "設定放假日與補班日" },
   { href: "/admin/settings", label: "系統設定", description: "寄信時間、分數顯示、AI 初評、單位與空泛用語清單、評分標準" },
   { href: "/admin/mail-logs", label: "寄信紀錄", description: "每封信的寄送時間、狀態與失敗原因" },
-  { href: "/admin/audit", label: "稽核紀錄", description: "查看管理者對人員、行事曆、系統設定的變更" },
+  { href: "/admin/audit", label: "稽核紀錄", description: "查看管理員對人員、行事曆、系統設定的變更" },
 ];
 
 async function AdminMenu() {

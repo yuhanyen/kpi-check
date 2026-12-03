@@ -7,7 +7,7 @@
  * - 12/15（二）09:00 總集合信 → 情境二：陳主管在信中按 ⭐ 並確認，進系統同意 10 筆、修改 2 筆；17:30 王小美收到回饋信
  * - 12/16（三）放假：不寄催填信
  * - 12/18（五）16:00 週亮點信 → 情境三；年底王小美匯出全年 CSV
- * - 情境四：管理者新增同仁並寄歡迎信，設定下個月的國定假日與補班日，系統自動調整寄信
+ * - 情境四：管理員新增同仁並寄歡迎信，設定下個月的國定假日與補班日，系統自動調整寄信
  */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { C } from "@/lib/db";
@@ -50,7 +50,7 @@ beforeAll(async () => {
   await resetDb();
   at("2026-11-02T09:00");
   setClock(() => clock);
-  adminId = await makeUser("admin@example.com", [Role.admin], "管理者");
+  adminId = await makeUser("admin@example.com", [Role.admin], "管理員");
   bossId = await makeUser("boss@example.com", [Role.manager], "陳主管");
   meiId = await makeUser("mei@example.com", [Role.staff], "王小美");
   jieId = await makeUser("jie@example.com", [Role.staff], "周小傑");
@@ -227,7 +227,7 @@ describe("情境三：成果被看見，年底用得上", () => {
   });
 });
 
-describe("情境四：管理者維護名單與假日", () => {
+describe("情境四：管理員維護名單與假日", () => {
   it("新增同仁並寄送歡迎信", async () => {
     at("2026-12-21T10:00");
     const result = await createUser(cleanUserInput({ name: "新同仁", email: "new@example.com", roles: [Role.staff] }), adminId);

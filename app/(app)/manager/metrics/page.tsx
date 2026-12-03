@@ -41,7 +41,7 @@ function MetricCard({ title, value, detail }: { title: string; value: string; de
 
 const fraction = (r: Ratio, unit: string) => `${r.numerator} / ${r.denominator} ${unit}`;
 
-/** 指標儀表板（FR-12）。只有主管與管理者可以開啟（AC-12.4）。 */
+/** 指標儀表板（FR-12）。只有主管與管理員可以開啟（AC-12.4）。 */
 async function Dashboard({ searchParams }: { searchParams: PageProps<"/manager/metrics">["searchParams"] }) {
   await requireAnyRole([Role.manager, Role.admin]);
   const today = todayInTaipei();

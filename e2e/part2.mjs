@@ -85,7 +85,7 @@ check("AC-3.4 結束日早於開始日：拒絕並提示", state(reversed).inclu
 check("AC-3.4 錯誤的請假沒有寫入", text((await lin.get("/staff/leaves")).html).includes("目前沒有請假紀錄"));
 
 const tooEarly = await addOwnLeave(lin, addDays(today, -20));
-check("同仁不能補設前 2 個工作日以前的請假", state(tooEarly).includes("以後的請假；更早的日期請洽系統管理者"));
+check("同仁不能補設前 2 個工作日以前的請假", state(tooEarly).includes("以後的請假；更早的日期請洽系統管理員"));
 
 await addOwnLeave(lin, today);
 const withToday = await lin.get("/staff/leaves");
@@ -111,7 +111,7 @@ while ([0, 6].includes(dow(prevWorkday))) prevWorkday = addDays(prevWorkday, -1)
 await addOwnLeave(lin, prevWorkday, addDays(today, 1));
 const linAdminPage = await admin.get(`/admin/users/${linId}`);
 const linLeaveIds = leaveIdsOn(linAdminPage.html);
-check("管理者在人員頁看得到同仁的請假", linLeaveIds.length === 2, `ids=${linLeaveIds}`);
+check("管理員在人員頁看得到同仁的請假", linLeaveIds.length === 2, `ids=${linLeaveIds}`);
 // 列表依開始日由新到舊：第一筆是未來的請假，第二筆是已開始的請假
 const [futLeaveId, startedLeaveId] = linLeaveIds;
 
@@ -121,7 +121,7 @@ check("AC-3.5 已開始的請假沒有刪除按鈕，標示「已開始」",
 const tamperFields = formWith(linPage.html, `name="leaveId" value="${futLeaveId}"`);
 const deleteStarted = await lin.post("/staff/leaves", [...tamperFields, ["leaveId", startedLeaveId]].filter(
   ([k, v]) => !(k === "leaveId" && v === futLeaveId)));
-check("AC-3.5 同仁直接呼叫刪除已開始的請假：伺服器拒絕", state(deleteStarted).includes("已開始或已過去，如需修改請洽系統管理者"));
+check("AC-3.5 同仁直接呼叫刪除已開始的請假：伺服器拒絕", state(deleteStarted).includes("已開始或已過去，如需修改請洽系統管理員"));
 
 const deleteFuture = await lin.post("/staff/leaves", tamperFields);
 check("AC-3.5 同仁可刪除尚未開始的請假", deleteFuture.status === 200 && !leaveIdsOn((await lin.get("/staff/leaves")).html).includes(futLeaveId));
@@ -139,24 +139,24 @@ check("AC-1.5 別人的請假仍在", leaveIdsOn((await admin.get(`/admin/users/
 const editStarted = await admin.post(`/admin/users/${linId}`, [
   ...formWith(linAdminPage.html, `id="leave-${startedLeaveId}-startDate"`), ["startDate", prevWorkday], ["endDate", addDays(today, 2)],
 ]);
-check("管理者可修改已開始的請假", state(editStarted).includes('"saved":true'));
+check("管理員可修改已開始的請假", state(editStarted).includes('"saved":true'));
 const linAdminPage2 = await admin.get(`/admin/users/${linId}`);
 check("修改後顯示新的結束日", text(linAdminPage2.html).includes(dateLabel(addDays(today, 2))));
 const adminDelete = await admin.post(`/admin/users/${linId}`, formWith(linAdminPage2.html, `name="leaveId" value="${startedLeaveId}"`));
-check("管理者可刪除已開始的請假", adminDelete.status === 200 && !leaveIdsOn((await admin.get(`/admin/users/${linId}`)).html).includes(startedLeaveId));
+check("管理員可刪除已開始的請假", adminDelete.status === 200 && !leaveIdsOn((await admin.get(`/admin/users/${linId}`)).html).includes(startedLeaveId));
 const pastStart = addDays(today, -30);
 const adminPast = await admin.post(`/admin/users/${linId}`, [
   ...formWith(linAdminPage2.html, 'id="leave-new-startDate"'), ["startDate", pastStart], ["endDate", addDays(pastStart, 2)],
 ]);
-check("管理者可代為設定過去日期的請假", state(adminPast).includes('"saved":true') &&
-  text((await lin.get("/staff/leaves")).html).includes("（系統管理者設定）"));
+check("管理員可代為設定過去日期的請假", state(adminPast).includes('"saved":true') &&
+  text((await lin.get("/staff/leaves")).html).includes("（系統管理員設定）"));
 check("沒有同仁角色的人，人員頁不顯示請假區塊", !text((await admin.get(`/admin/users/${bossId}`)).html).includes("新增請假"));
 
-check("同仁不能開啟管理者的人員頁", redirectTarget(await lin.get(`/admin/users/${linId}`)) === "/forbidden");
+check("同仁不能開啟管理員的人員頁", redirectTarget(await lin.get(`/admin/users/${linId}`)) === "/forbidden");
 const adminLeaveFields = formWith(linAdminPage2.html, 'id="leave-new-startDate"');
 for (const path of [`/admin/users/${linId}`, "/staff/leaves"]) {
   const attack = await lin.post(path, [...adminLeaveFields, ["startDate", addDays(today, -60)], ["endDate", addDays(today, -59)]]);
-  check(`同仁直接呼叫「管理者代設請假」API（POST ${path}）：被拒絕`, rejected(attack), `status=${attack.status}`);
+  check(`同仁直接呼叫「管理員代設請假」API（POST ${path}）：被拒絕`, rejected(attack), `status=${attack.status}`);
 }
 check("越權呼叫沒有新增請假", !text((await admin.get(`/admin/users/${linId}`)).html).includes(dateLabel(addDays(today, -60))));
 
@@ -248,12 +248,12 @@ const auditPage = await admin.get("/admin/audit");
 const rows = auditRows(auditPage.html);
 const todayText = dateLabel(today);
 check("修改設定：一筆紀錄，含操作者、時間、變更內容",
-  /^.*系統管理者.*系統設定.*修改.*主管總集合信時間：09:00 → 08:45/.test(rows[0]) && rows[0].includes(todayText), rows[0]);
+  /^.*系統管理員.*系統設定.*修改.*主管總集合信時間：09:00 → 08:45/.test(rows[0]) && rows[0].includes(todayText), rows[0]);
 check("修改行事曆：一筆紀錄，含操作者、時間、變更內容",
-  rows[1]?.includes("系統管理者") && rows[1].includes("行事曆") && rows[1].includes(dateLabel(HOL)) &&
+  rows[1]?.includes("系統管理員") && rows[1].includes("行事曆") && rows[1].includes(dateLabel(HOL)) &&
   rows[1].includes("說明：E2E 放假 → E2E 修改說明") && rows[1].includes(todayText), rows[1]);
 check("修改人員：一筆紀錄，含操作者、時間、變更內容",
-  rows[2]?.includes("系統管理者") && rows[2].includes("人員") && rows[2].includes("林小華（p2-lin@example.com）") &&
+  rows[2]?.includes("系統管理員") && rows[2].includes("人員") && rows[2].includes("林小華（p2-lin@example.com）") &&
   rows[2].includes("職稱：（空白） → 研究員") && rows[2].includes(todayText), rows[2]);
 
 let allRows = [];
@@ -263,11 +263,11 @@ for (let page = 1; page <= 10; page++) {
   if (!html.includes("較舊 →")) break;
 }
 const has = (...parts) => allRows.some((row) => parts.every((p) => row.includes(p)));
-check("也記錄：管理者代設、修改、刪除請假", has("請假", "林小華", "新增") && has("請假", "修改", "結束日") && has("請假", "刪除"));
+check("也記錄：管理員代設、修改、刪除請假", has("請假", "林小華", "新增") && has("請假", "修改", "結束日") && has("請假", "刪除"));
 check("也記錄：停用人員", has("人員", "張小明", "停用", "狀態：啟用 → 停用"));
 check("也記錄：單位與空泛用語的增刪", has("單位清單", "公里", "新增") && has("單位清單", "份", "刪除") && has("空泛用語清單", "研議中", "刪除"));
 check("也記錄：恢復預設的行事曆", has("行事曆", dateLabel(THU), "刪除"));
-check("同仁自己的請假變更不列入（只記管理者的變更）", !has("請假", "林小華", "新增", "開始日：" + FUT));
+check("同仁自己的請假變更不列入（只記管理員的變更）", !has("請假", "林小華", "新增", "開始日：" + FUT));
 check("同仁不能開啟稽核紀錄頁", redirectTarget(await lin.get("/admin/audit")) === "/forbidden");
 
 summary();

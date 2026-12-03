@@ -69,28 +69,28 @@ describe("編輯人員", () => {
   });
 });
 
-describe("最後一位管理者保護（AC-2.6）", () => {
-  it("不能停用最後一位管理者", async () => {
+describe("最後一位管理員保護（AC-2.6）", () => {
+  it("不能停用最後一位管理員", async () => {
     const adminId = await create({ roles: [Role.admin] });
     const result = await setUserStatus(adminId, "disabled", null);
     expect(result.ok).toBe(false);
   });
 
-  it("不能移除最後一位管理者的管理者角色", async () => {
+  it("不能移除最後一位管理員的管理員角色", async () => {
     const adminId = await create({ roles: [Role.admin] });
     const result = await updateUser(adminId, cleanUserInput({ ...base, roles: [Role.staff] }), null);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.errors.roles).toContain("最後一位系統管理者");
+    if (!result.ok) expect(result.errors.roles).toContain("最後一位系統管理員");
   });
 
-  it("停用的管理者不算數", async () => {
+  it("停用的管理員不算數", async () => {
     const adminA = await create({ roles: [Role.admin] });
     const adminB = await create({ email: "b@example.com", roles: [Role.admin] });
     expect((await setUserStatus(adminB, "disabled", null)).ok).toBe(true);
     expect((await setUserStatus(adminA, "disabled", null)).ok).toBe(false);
   });
 
-  it("還有其他啟用中的管理者時可以停用", async () => {
+  it("還有其他啟用中的管理員時可以停用", async () => {
     const adminA = await create({ roles: [Role.admin] });
     await create({ email: "b@example.com", roles: [Role.admin] });
     expect((await setUserStatus(adminA, "disabled", null)).ok).toBe(true);

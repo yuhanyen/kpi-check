@@ -78,7 +78,7 @@ export async function updateSettings(
 
 // ───── 單位清單與空泛用語清單（AC-13.4） ─────
 
-/** 已建立過預設清單的標記；有此標記後，即使管理者刪光清單也不會再補回預設值。 */
+/** 已建立過預設清單的標記；有此標記後，即使管理員刪光清單也不會再補回預設值。 */
 const LIST_SEED_KEY = "lists.seeded";
 const LIST_COLLECTION: Record<ListKind, string> = { unit: C.units, vague_term: C.vagueTerms };
 

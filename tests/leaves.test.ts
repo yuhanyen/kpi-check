@@ -84,7 +84,7 @@ describe("同仁刪除請假（AC-3.5）", () => {
     if (!created.ok) throw new Error();
     const result = await deleteOwnLeave(staffId, created.leaveId);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.message).toContain("請洽系統管理者");
+    if (!result.ok) expect(result.message).toContain("請洽系統管理員");
   });
 
   it("當天自設的當天單日請假，當天可取消", async () => {
@@ -101,7 +101,7 @@ describe("同仁刪除請假（AC-3.5）", () => {
     expect((await deleteOwnLeave(staffId, created.leaveId)).ok).toBe(false);
   });
 
-  it("管理者代設的今天單日請假，同仁不能取消", async () => {
+  it("管理員代設的今天單日請假，同仁不能取消", async () => {
     const created = await adminCreateLeave(adminId, staffId, cleanLeaveInput({ startDate: TODAY }));
     if (!created.ok) throw new Error();
     expect((await deleteOwnLeave(staffId, created.leaveId)).ok).toBe(false);
@@ -115,7 +115,7 @@ describe("同仁刪除請假（AC-3.5）", () => {
   });
 });
 
-describe("管理者代為設定（T2-2）", () => {
+describe("管理員代為設定（T2-2）", () => {
   it("可新增、修改已開始的請假、刪除，且都有稽核紀錄", async () => {
     const created = await adminCreateLeave(adminId, staffId, cleanLeaveInput({ startDate: "2026-11-20", endDate: "2026-11-25" }));
     expect(created.ok).toBe(true);

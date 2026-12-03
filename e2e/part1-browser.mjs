@@ -31,7 +31,7 @@ try {
   await b.goto(`${BASE}/auth/verify?token=${token}`);
   await b.clickText("button", "登入");
   check("按下登入後進入系統管理頁", await b.waitFor(`location.pathname === '/admin'`));
-  check("導覽列顯示姓名與登出按鈕", await b.waitFor(`document.querySelector('nav')?.textContent.includes('系統管理者') && document.querySelector('nav')?.textContent.includes('登出')`));
+  check("導覽列顯示姓名與登出按鈕", await b.waitFor(`document.querySelector('nav')?.textContent.includes('系統管理員') && document.querySelector('nav')?.textContent.includes('登出')`));
 
   console.log("\n=== 新增人員：欄位錯誤顯示在欄位旁（AC-2.3） ===");
   await b.goto(`${BASE}/admin/users/new`);
@@ -57,19 +57,19 @@ try {
   check("修正後新增成功並回到名單", await b.waitFor(`location.pathname === '/admin/users' && document.body.textContent.includes('測試者')`));
   await b.screenshot(path.join(here, "shot-user-list.png"));
 
-  console.log("\n=== 編輯人員與最後一位管理者（AC-2.6） ===");
+  console.log("\n=== 編輯人員與最後一位管理員（AC-2.6） ===");
   await b.goto(`${BASE}/admin/users/1`);
   await b.check('input[name=roles][value=admin]', false);
   await b.check('input[name=roles][value=staff]');
   await b.clickText("button", "儲存變更");
-  check("移除最後一位管理者角色：角色欄位下方顯示原因",
-    await b.waitFor(`document.querySelector('#user-roles-error')?.textContent.includes('最後一位系統管理者')`));
+  check("移除最後一位管理員角色：角色欄位下方顯示原因",
+    await b.waitFor(`document.querySelector('#user-roles-error')?.textContent.includes('最後一位系統管理員')`));
 
   await b.goto(`${BASE}/admin/users/1`);
   await b.clickText("button", "停用此人員");
   check("停用前跳出確認視窗", await b.waitFor(`true`) && (await new Promise((r) => setTimeout(r, 800)), b.dialogs.some((m) => m.includes("確定要停用嗎"))));
-  check("停用最後一位管理者：按鈕下方顯示原因",
-    await b.waitFor(`[...document.querySelectorAll('[role=alert]')].some((e) => e.textContent.includes('最後一位系統管理者'))`));
+  check("停用最後一位管理員：按鈕下方顯示原因",
+    await b.waitFor(`[...document.querySelectorAll('[role=alert]')].some((e) => e.textContent.includes('最後一位系統管理員'))`));
 
   await b.goto(`${BASE}/admin/users/1`);
   await b.fill("#user-title", "資訊室主任");

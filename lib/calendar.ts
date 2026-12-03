@@ -1,6 +1,6 @@
 /**
  * 工作日行事曆（FR-3）。
- * 預設週一至週五為工作日；管理者可逐日設定「放假」（平日不上班）或「補班」（週末上班）。
+ * 預設週一至週五為工作日；管理員可逐日設定「放假」（平日不上班）或「補班」（週末上班）。
  * 催填、總集合、週亮點、指標等功能都用這裡的判斷，不要各自計算。
  */
 import { C, col, data, db, rows } from "@/lib/db";
@@ -64,7 +64,7 @@ export async function previousWorkdays(date: string, count: number): Promise<str
   return days;
 }
 
-// ───── 管理者設定例外 ─────
+// ───── 管理員設定例外 ─────
 
 export type CalendarDayInput = { date: string; type: string; note: string };
 export type CalendarErrors = Partial<Record<keyof CalendarDayInput, string>>;

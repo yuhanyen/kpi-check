@@ -184,7 +184,7 @@ export async function userIdByName(admin, name) {
   return row?.match(/\/admin\/users\/(\d+)/)?.[1];
 }
 
-/** 由管理者新增人員（已存在則略過），回傳編號 */
+/** 由管理員新增人員（已存在則略過），回傳編號 */
 export async function ensureUser(admin, { name, email, roles }) {
   const existing = await userIdByName(admin, name);
   if (existing) return existing;

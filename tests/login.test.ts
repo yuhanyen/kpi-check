@@ -120,7 +120,7 @@ describe("登入連結只能使用一次、15 分鐘內有效（AC-1.1、AC-1.3�
     const id = await createStaff();
     await requestLoginLink("ming@example.com");
     const token = await latestToken();
-    await createUser(cleanUserInput({ name: "管理者", email: "admin@example.com", roles: [Role.admin] }), null);
+    await createUser(cleanUserInput({ name: "管理員", email: "admin@example.com", roles: [Role.admin] }), null);
     await setUserStatus(id, "disabled", null);
     expect(await inspectLoginToken(token)).toBe("invalid");
     expect(await consumeLoginToken(token)).toBeNull();

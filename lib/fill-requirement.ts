@@ -15,7 +15,7 @@ export type NotRequiredReason = "not_staff" | "disabled" | "before_activation" |
 export type FillRequirement = { required: true } | { required: false; reason: NotRequiredReason };
 
 export const NOT_REQUIRED_LABELS: Record<NotRequiredReason, string> = {
-  not_staff: "不是同仁角色",
+  not_staff: "不是一般同仁角色",
   disabled: "帳號停用",
   before_activation: "尚未啟用",
   not_workday: "非工作日",

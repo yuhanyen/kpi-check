@@ -2,13 +2,13 @@ import { Role } from "@/lib/enums";
 
 export { Role };
 
-/** 角色顯示順序：同仁 → 主管 → 系統管理者 */
+/** 角色顯示順序：一般同仁 → 主管 → 系統管理員 */
 export const ROLES: Role[] = [Role.staff, Role.manager, Role.admin];
 
 export const ROLE_LABELS: Record<Role, string> = {
-  staff: "同仁",
+  staff: "一般同仁",
   manager: "主管",
-  admin: "系統管理者",
+  admin: "系統管理員",
 };
 
 /** 各角色的首頁 */
@@ -22,7 +22,7 @@ export function isRole(value: unknown): value is Role {
   return typeof value === "string" && (ROLES as string[]).includes(value);
 }
 
-/** 登入後要去的首頁：有同仁角色先去填報頁，其次主管、管理者。 */
+/** 登入後要去的首頁：有同仁角色先去填報頁，其次主管、管理員。 */
 export function homePathFor(roles: readonly Role[]): string {
   const first = ROLES.find((role) => roles.includes(role));
   return first ? ROLE_HOME[first] : "/forbidden";

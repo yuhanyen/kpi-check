@@ -1,7 +1,7 @@
 /**
  * 請假（FR-3）。
  * - 同仁：新增自己的請假；只能刪除尚未開始的請假，或當天取消「當天自設的單日請假」（AC-3.5）。
- * - 系統管理者：可代為新增、修改、刪除任何人的請假，並寫入稽核紀錄。
+ * - 系統管理員：可代為新增、修改、刪除任何人的請假，並寫入稽核紀錄。
  * 權限檢查由呼叫端（Server Action）負責。
  */
 import { allocateIds, C, col, data, db, rows } from "@/lib/db";
@@ -18,7 +18,7 @@ export type LeaveErrors = Partial<Record<keyof LeaveInput | "form", string>>;
 export type LeaveResult = { ok: true; leaveId: number } | { ok: false; errors: LeaveErrors };
 export type SimpleResult = { ok: true } | { ok: false; message: string };
 
-/** 請假表單的畫面狀態（同仁頁與管理者頁共用）。 */
+/** 請假表單的畫面狀態（同仁頁與管理員頁共用）。 */
 export type LeaveFormState = { errors?: LeaveErrors; message?: string; saved?: boolean; values?: LeaveInput };
 export type LeaveDeleteState = { error?: string };
 
@@ -119,7 +119,7 @@ export async function createOwnLeave(userId: number, input: LeaveInput): Promise
   if (input.startDate < earliest) {
     return {
       ok: false,
-      errors: { startDate: `只能設定 ${formatDateLabel(earliest)} 以後的請假；更早的日期請洽系統管理者` },
+      errors: { startDate: `只能設定 ${formatDateLabel(earliest)} 以後的請假；更早的日期請洽系統管理員` },
     };
   }
   return { ok: true, leaveId: await insertLeave(userId, input, userId) };
@@ -142,13 +142,13 @@ export async function deleteOwnLeave(userId: number, leaveId: number): Promise<S
   // 不是本人的請假一律回「找不到」，不透露他人資料是否存在（AC-1.5）
   if (!leave || leave.userId !== userId) return { ok: false, message: "找不到這筆請假" };
   if (!canStaffDelete(leave, userId, todayInTaipei())) {
-    return { ok: false, message: "這筆請假已開始或已過去，如需修改請洽系統管理者" };
+    return { ok: false, message: "這筆請假已開始或已過去，如需修改請洽系統管理員" };
   }
   await leaveRef(leaveId).delete();
   return { ok: true };
 }
 
-// ───── 系統管理者代為設定 ─────
+// ───── 系統管理員代為設定 ─────
 
 function leaveLabel(user: { name: string; email: string }): string {
   return `${userLabel(user)}的請假`;
@@ -158,7 +158,7 @@ export async function adminCreateLeave(actorId: number, userId: number, input: L
   const user = await getUser(userId);
   if (!user) return { ok: false, errors: { form: "找不到這位人員" } };
   if (!user.roles.includes(Role.staff)) {
-    return { ok: false, errors: { form: "這位人員沒有「同仁」角色，不需設定請假" } };
+    return { ok: false, errors: { form: "這位人員沒有「一般同仁」角色，不需設定請假" } };
   }
 
   const errors = await checkLeave(userId, input);

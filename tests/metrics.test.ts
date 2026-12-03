@@ -84,7 +84,7 @@ beforeEach(async () => {
   await resetDb();
   at("2026-11-01T09:00");
   setClock(() => clock);
-  const adminId = await makeUser("admin@example.com", [Role.admin], "管理者");
+  const adminId = await makeUser("admin@example.com", [Role.admin], "管理員");
   bossId = await makeUser("boss@example.com", [Role.manager], "陳主管");
   meiId = await makeUser("mei@example.com", [Role.staff], "王小美");
   huaId = await makeUser("hua@example.com", [Role.staff], "林小華");

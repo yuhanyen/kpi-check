@@ -17,7 +17,7 @@ function readLeaveForm(formData: FormData) {
   return cleanLeaveInput({ startDate: formData.get("startDate"), endDate: formData.get("endDate") });
 }
 
-/** 管理者代為新增請假（T2-2） */
+/** 管理員代為新增請假（T2-2） */
 export async function adminCreateLeaveAction(
   userId: number,
   _prev: LeaveFormState,
@@ -32,7 +32,7 @@ export async function adminCreateLeaveAction(
   return { saved: true, message: `已新增請假：${formatLeaveRange(input)}` };
 }
 
-/** 管理者修改請假（含已開始或已過去的請假，AC-3.5） */
+/** 管理員修改請假（含已開始或已過去的請假，AC-3.5） */
 export async function adminUpdateLeaveAction(
   leaveId: number,
   _prev: LeaveFormState,
@@ -47,7 +47,7 @@ export async function adminUpdateLeaveAction(
   return { saved: true, message: "已儲存", values: input };
 }
 
-/** 管理者刪除請假 */
+/** 管理員刪除請假 */
 export async function adminDeleteLeaveAction(_prev: LeaveDeleteState, formData: FormData): Promise<LeaveDeleteState> {
   const actor = await requireRole(Role.admin);
 

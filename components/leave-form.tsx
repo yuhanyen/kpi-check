@@ -10,7 +10,7 @@ type Props = {
   action: (prev: LeaveFormState, formData: FormData) => Promise<LeaveFormState>;
   initial?: LeaveInput;
   submitLabel: string;
-  /** 精簡版：用在列表中的每一列（管理者修改請假） */
+  /** 精簡版：用在列表中的每一列（管理員修改請假） */
   compact?: boolean;
 };
 
