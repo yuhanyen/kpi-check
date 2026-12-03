@@ -1,10 +1,12 @@
 /**
  * 建立測試用的模擬資料：人員、行事曆例外、請假、近一個月的每日填報、AI 初評、主管回應與週亮點。
- * 只能對本機 Firestore 模擬器的 demo- 專案執行，絕不會動到正式資料庫。
+ * 預設只能對本機 Firestore 模擬器的 demo- 專案執行；要寫入正式資料庫必須明確加上 --production <專案代號>。
  *
  * 用法：
  *   npm run seed              建立模擬資料（已有模擬資料時會拒絕）
  *   npm run seed -- --reset   先清空模擬器的所有資料再建立
+ *   npm run seed -- --production <專案代號>
+ *                             寫入 .env 所指的正式資料庫（展示用；既有資料保留，不能搭配 --reset）
  *
  * 資料盡量透過系統本身的函式寫入（createUser、addEntryRecord、setScore…），
  * 衍生欄位、通知、稽核紀錄才會和實際操作一致。AI 初評固定使用模擬模式，不會呼叫外部服務。
@@ -151,17 +153,31 @@ const WEAK_COMMENTS = [
 type Made = { id: number; userId: number; workDate: string; kind: Kind; aiScore: number | null };
 
 async function main() {
-  const { values } = parseArgs({ options: { reset: { type: "boolean" } } });
+  const { values } = parseArgs({ options: { reset: { type: "boolean" }, production: { type: "string" } } });
 
   const host = process.env.FIRESTORE_EMULATOR_HOST;
   const project = process.env.FIREBASE_PROJECT_ID;
-  if (!host || !project?.startsWith("demo-")) {
-    throw new Error("模擬資料只能建立在本機模擬器的 demo- 專案：請在 .env 設定 FIRESTORE_EMULATOR_HOST 與 FIREBASE_PROJECT_ID（例如 demo-kpi-check）。");
-  }
-  try {
-    await fetch(`http://${host}/`);
-  } catch {
-    throw new Error(`連不到 Firestore 模擬器（${host}）。請先在另一個視窗執行 npm run emulators。`);
+  const production = values.production !== undefined;
+  if (production) {
+    // 寫入正式資料庫：必須明確打出專案代號，且不能同時連著模擬器；不提供清空功能
+    if (host) throw new Error("指定了 --production，但 .env 設定了 FIRESTORE_EMULATOR_HOST（會連到模擬器）。請先移除該設定。");
+    if (!project || values.production !== project) {
+      throw new Error(`--production 後面的專案代號（${values.production || "未填"}）必須和 .env 的 FIREBASE_PROJECT_ID（${project ?? "未設定"}）相同。`);
+    }
+    if (values.reset) throw new Error("正式資料庫不提供 --reset（不會清空正式資料）。");
+    console.log(`注意：模擬資料將寫入正式資料庫 ${project}，既有資料會保留。`);
+  } else {
+    if (!host || !project?.startsWith("demo-")) {
+      throw new Error(
+        "模擬資料預設只能建立在本機模擬器的 demo- 專案：請在 .env 設定 FIRESTORE_EMULATOR_HOST 與 FIREBASE_PROJECT_ID（例如 demo-kpi-check）。" +
+          "要寫入正式資料庫請加上 --production <專案代號>。",
+      );
+    }
+    try {
+      await fetch(`http://${host}/`);
+    } catch {
+      throw new Error(`連不到 Firestore 模擬器（${host}）。請先在另一個視窗執行 npm run emulators。`);
+    }
   }
 
   if (values.reset) {
@@ -169,7 +185,11 @@ async function main() {
     if (!res.ok) throw new Error(`清空模擬器失敗：HTTP ${res.status}`);
     console.log("已清空模擬器的所有資料。");
   } else if (await findUserByEmail(PEOPLE[0].email)) {
-    throw new Error("已經有模擬資料了。要重新建立請執行：npm run seed -- --reset（會先清空模擬器的所有資料）");
+    throw new Error(
+      production
+        ? "正式資料庫已經有模擬資料了（admin@example.com 已存在），不會重複建立。"
+        : "已經有模擬資料了。要重新建立請執行：npm run seed -- --reset（會先清空模擬器的所有資料）",
+    );
   }
 
   // AI 初評固定用模擬模式，不呼叫外部服務
@@ -403,9 +423,9 @@ async function main() {
   console.log(`  成果 ${entries.length} 筆：已評分 ${scoredCount}、尚未回應 ${entries.filter((e) => !e.responded).length}、⭐ ${entries.filter((e) => e.starred).length}`);
   console.log(`  請假 ${leaves.length} 筆、通知 ${notifications.length} 則`);
   console.log("");
-  console.log("登入帳號（在登入頁輸入 Email，到 /dev/mailbox 開啟登入連結）：");
+  console.log(production ? "模擬人員（@example.com 收不到信，無法登入）：" : "登入帳號（在登入頁輸入 Email，到 /dev/mailbox 開啟登入連結）：");
   for (const person of PEOPLE) {
-    const roles = person.roles.map((r) => ({ staff: "同仁", manager: "主管", admin: "系統管理者" })[r]).join("＋");
+    const roles = person.roles.map((r) => ({ staff: "一般同仁", manager: "主管", admin: "系統管理員" })[r]).join("＋");
     console.log(`  ${person.email.padEnd(22)} ${person.name}　${person.unit} ${person.title}（${roles}${person.disabled ? "，已停用" : ""}）`);
   }
 }
