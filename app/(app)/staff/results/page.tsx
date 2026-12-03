@@ -7,7 +7,8 @@ import { Role } from "@/lib/auth/roles";
 import { formatNumber, formatQuant } from "@/lib/entry-rules";
 import { defaultRange, getResults, validateRange } from "@/lib/results";
 import { getSettings } from "@/lib/settings";
-import { formatDateLabel } from "@/lib/time";
+import { datePresets, formatDateLabel } from "@/lib/time";
+import { DatePresetLinks } from "@/components/date-presets";
 
 export const metadata: Metadata = {
   title: "我的成果｜每日工作成果填報系統",
@@ -42,6 +43,14 @@ async function Results({ searchParams }: { searchParams: PageProps<"/staff/resul
         <button type="submit" className={primaryButtonClass}>查詢</button>
       </form>
       <p className="mt-2 text-sm text-zinc-500">區間最長一年。</p>
+      <div className="mt-3">
+        <DatePresetLinks
+          presets={datePresets()}
+          from={range.from}
+          to={range.to}
+          hrefFor={(preset) => `/staff/results?from=${preset.from}&to=${preset.to}`}
+        />
+      </div>
 
       {!range.ok && (
         <p role="alert" className="mt-4 rounded-md bg-red-50 p-3 text-red-800 dark:bg-red-950 dark:text-red-200">

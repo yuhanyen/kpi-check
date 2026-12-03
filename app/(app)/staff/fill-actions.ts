@@ -19,15 +19,23 @@ import {
   createEntry,
   DayStatusType,
   deleteEntry,
+  EMPTY_ENTRY_INPUT,
+  ENTRY_SLOT_SUFFIXES,
   getEntry,
+  isBlankEntryInput,
   setDayStatus,
   setQuickLeave,
   updateEntry,
+  validateEntryInput,
   type EntryErrors,
   type EntryInput,
 } from "@/lib/entries";
 
 export type EntryFormState = { errors?: EntryErrors; values?: EntryInput; message?: string; savedAt?: number };
+
+/** 新增表單（一次最多 3 件）：slots 依序對應畫面上的每一格；全部成功時不帶 slots。 */
+export type NewEntrySlot = { errors?: EntryErrors; values: EntryInput };
+export type NewEntriesState = { slots?: NewEntrySlot[]; message?: string; savedAt?: number };
 
 type Filler = { ok: true; userId: number } | { ok: false; message: string };
 
@@ -51,13 +59,13 @@ async function entryDate(entryId: number): Promise<string | null> {
   return entry?.workDate ?? null;
 }
 
-function readEntryForm(formData: FormData): EntryInput {
+function readEntryForm(formData: FormData, suffix = ""): EntryInput {
   return cleanEntryInput({
-    content: formData.get("content"),
-    quantValue: formData.get("quantValue"),
-    unitChoice: formData.get("unitChoice"),
-    customUnit: formData.get("customUnit"),
-    recommended: formData.get("recommended"),
+    content: formData.get(`content${suffix}`),
+    quantValue: formData.get(`quantValue${suffix}`),
+    unitChoice: formData.get(`unitChoice${suffix}`),
+    customUnit: formData.get(`customUnit${suffix}`),
+    recommended: formData.get(`recommended${suffix}`),
   });
 }
 
@@ -73,17 +81,48 @@ function evaluateLater(evaluationId: string | null) {
   });
 }
 
-/** 新增成果（AC-4.1～4.3） */
-export async function createEntryAction(token: string, date: string, _prev: EntryFormState, formData: FormData): Promise<EntryFormState> {
-  const input = readEntryForm(formData);
+/**
+ * 新增成果（AC-4.1～4.3）：一次可送出最多 3 件，留白的格子略過。
+ * 先檢查所有有填的格子，任何一格有錯就都不儲存；全部通過才依序寫入。
+ */
+export async function createEntriesAction(token: string, date: string, _prev: NewEntriesState, formData: FormData): Promise<NewEntriesState> {
+  const slots: NewEntrySlot[] = ENTRY_SLOT_SUFFIXES.map((suffix) => ({ values: readEntryForm(formData, suffix) }));
   const filler = await resolveFiller(token, date);
-  if (!filler.ok) return { errors: { form: filler.message }, values: input };
+  if (!filler.ok) {
+    slots[0].errors = { form: filler.message };
+    return { slots };
+  }
 
-  const result = await createEntry(filler.userId, date, input);
-  if (!result.ok) return { errors: result.errors, values: input };
-  evaluateLater(result.evaluationId);
-  refresh();
-  return { message: "已送出", savedAt: Date.now() };
+  const filled = slots.filter((slot) => !isBlankEntryInput(slot.values));
+  if (filled.length === 0) {
+    slots[0].errors = { content: "請填寫工作內容" };
+    return { slots };
+  }
+  let invalid = false;
+  for (const slot of filled) {
+    const { errors } = validateEntryInput(slot.values);
+    if (Object.keys(errors).length > 0) {
+      slot.errors = errors;
+      invalid = true;
+    }
+  }
+  if (invalid) return { slots };
+
+  let saved = 0;
+  for (const slot of filled) {
+    const result = await createEntry(filler.userId, date, slot.values);
+    if (!result.ok) {
+      slot.errors = result.errors;
+      break;
+    }
+    evaluateLater(result.evaluationId);
+    // 已存好的格子清空，避免重送時重複新增
+    slot.values = EMPTY_ENTRY_INPUT;
+    saved += 1;
+  }
+  if (saved > 0) refresh();
+  if (saved < filled.length) return { slots, savedAt: saved > 0 ? Date.now() : undefined };
+  return { message: saved === 1 ? "已送出" : `已送出 ${saved} 筆`, savedAt: Date.now() };
 }
 
 /** 修改成果（AC-4.6、AC-4.7） */

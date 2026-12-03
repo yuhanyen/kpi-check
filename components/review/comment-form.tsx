@@ -1,21 +1,24 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, type ReactNode } from "react";
 import { fieldErrorClass, inputClass, secondaryButtonClass } from "@/components/ui";
 import type { CommentState } from "@/app/(app)/manager/actions";
 
 type Props = {
   entryId: number;
   action: (prev: CommentState, formData: FormData) => Promise<CommentState>;
+  /** 額外的隱藏欄位 */
+  children?: ReactNode;
 };
 
 /** 主管留言（AC-7.6）。錯誤顯示在欄位下方。 */
-export function CommentForm({ entryId, action }: Props) {
+export function CommentForm({ entryId, action, children }: Props) {
   const [state, formAction, pending] = useActionState(action, {});
   const id = `comment-${entryId}`;
   return (
     <form action={formAction} noValidate className="space-y-2">
       <input type="hidden" name="entryId" value={entryId} />
+      {children}
       <label htmlFor={id} className="block text-sm font-medium">
         留言給同仁
       </label>

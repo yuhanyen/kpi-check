@@ -124,6 +124,18 @@ export function startOfWeek(date: string): string {
   return addDays(date, -((dayOfWeek(date) + 6) % 7));
 }
 
+export type DatePreset = { key: "today" | "week" | "month" | "year"; label: string; from: string; to: string };
+
+/** 日期區間的快捷選項：今天、本週（週一起）、本月、今年，結束日都是今天。 */
+export function datePresets(today = todayInTaipei()): DatePreset[] {
+  return [
+    { key: "today", label: "今天", from: today, to: today },
+    { key: "week", label: "本週", from: startOfWeek(today), to: today },
+    { key: "month", label: "本月", from: `${today.slice(0, 7)}-01`, to: today },
+    { key: "year", label: "今年", from: `${today.slice(0, 4)}-01-01`, to: today },
+  ];
+}
+
 /** 從 from 起算一年的最後一天，例如 2026-01-01 → 2026-12-31（查詢區間上限，AC-10.5）。 */
 export function oneYearLater(from: string): string {
   const [y, m, d] = from.split("-").map(Number);

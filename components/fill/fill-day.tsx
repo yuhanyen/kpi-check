@@ -1,8 +1,8 @@
 import { ActionForm } from "@/components/action-form";
-import { EntryForm } from "@/components/fill/entry-form";
+import { EntryForm, NewEntriesForm } from "@/components/fill/entry-form";
 import { dangerButtonClass, primaryButtonClass, secondaryButtonClass } from "@/components/ui";
 import {
-  createEntryAction,
+  createEntriesAction,
   deleteEntryAction,
   quickStatusAction,
   updateEntryAction,
@@ -72,6 +72,36 @@ export function FillDayView({ day, token, units, vagueTerms }: Props) {
         </div>
       )}
 
+      {/* 放在最上面：今天沒有特別成果的人，不必捲過整張表單 */}
+      {editable && !leave && (
+        <section aria-labelledby="quick-heading" className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+          <h2 id="quick-heading" className="font-semibold">
+            沒有特別成果？按一下就完成
+          </h2>
+          <p className="mt-1 text-sm text-zinc-500">例行事務、外出／出差視為已填報，也可以再補寫成果；請假則當天不需填報。</p>
+          <div className="mt-3 flex flex-wrap items-start gap-3">
+            <ActionForm action={quickAction} className="flex flex-wrap gap-3">
+              {dayStatus !== "routine" && (
+                <button type="submit" name="status" value="routine" className={secondaryButtonClass}>
+                  {DAY_STATUS_LABELS.routine}
+                </button>
+              )}
+              {dayStatus !== "out" && (
+                <button type="submit" name="status" value="out" className={secondaryButtonClass}>
+                  {DAY_STATUS_LABELS.out}
+                </button>
+              )}
+            </ActionForm>
+            {/* 請假獨立一個表單並先確認，避免和旁邊的按鈕誤按 */}
+            <ActionForm action={quickAction} confirmMessage={`確定要把 ${formatDateLabel(date)} 設為請假嗎？設定後這一天不需填報。`}>
+              <button type="submit" name="status" value="leave" className={secondaryButtonClass}>
+                請假
+              </button>
+            </ActionForm>
+          </div>
+        </section>
+      )}
+
       <section aria-labelledby="entries-heading">
         <h2 id="entries-heading" className="text-lg font-semibold">
           {formatDateLabel(date)} 的成果（{entries.length} / {MAX_ENTRIES_PER_DAY}）
@@ -101,40 +131,19 @@ export function FillDayView({ day, token, units, vagueTerms }: Props) {
             </div>
           ) : (
             <div className="mt-3">
-              <EntryForm
-                id="entry-new"
-                action={createEntryAction.bind(null, token, date)}
+              <p className="mb-4 text-sm text-zinc-500">
+                {MAX_ENTRIES_PER_DAY - entries.length > 1
+                  ? `還可以再寫 ${MAX_ENTRIES_PER_DAY - entries.length} 件，寫幾件就送出幾件，按一次「送出成果」即可。`
+                  : "還可以再寫 1 件。"}
+              </p>
+              <NewEntriesForm
+                action={createEntriesAction.bind(null, token, date)}
+                existing={entries.length}
                 units={units}
                 vagueTerms={vagueTerms}
-                submitLabel="送出成果"
-                resetOnSave
               />
             </div>
           )}
-        </section>
-      )}
-
-      {editable && !leave && (
-        <section aria-labelledby="quick-heading">
-          <h2 id="quick-heading" className="text-lg font-semibold">
-            快速狀態
-          </h2>
-          <p className="mt-1 text-sm text-zinc-500">沒有特別成果時，按一下即視為已填報；請假則當天不需填報。</p>
-          <ActionForm action={quickAction} className="mt-3 flex flex-wrap gap-3">
-            {dayStatus !== "routine" && (
-              <button type="submit" name="status" value="routine" className={secondaryButtonClass}>
-                {DAY_STATUS_LABELS.routine}
-              </button>
-            )}
-            {dayStatus !== "out" && (
-              <button type="submit" name="status" value="out" className={secondaryButtonClass}>
-                {DAY_STATUS_LABELS.out}
-              </button>
-            )}
-            <button type="submit" name="status" value="leave" className={secondaryButtonClass}>
-              請假
-            </button>
-          </ActionForm>
         </section>
       )}
     </div>

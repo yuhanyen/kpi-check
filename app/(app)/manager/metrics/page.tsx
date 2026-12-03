@@ -48,9 +48,12 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/manager/m
   const { period, from, to, error } = resolvePeriod(await searchParams, today);
   const metrics = error ? null : await getMetrics(from, to, today);
 
-  const tabs: { key: Period; label: string; href: string }[] = [
-    { key: "week", label: "本週", href: "/manager/metrics" },
-    { key: "month", label: "本月", href: "/manager/metrics?period=month" },
+  const yearStart = `${today.slice(0, 4)}-01-01`;
+  const isThisYear = period === "custom" && from === yearStart && to === today;
+  const tabs: { key: string; label: string; href: string; active: boolean }[] = [
+    { key: "week", label: "本週", href: "/manager/metrics", active: period === "week" },
+    { key: "month", label: "本月", href: "/manager/metrics?period=month", active: period === "month" },
+    { key: "year", label: "今年", href: `/manager/metrics?period=custom&from=${yearStart}&to=${today}`, active: isThisYear },
   ];
 
   return (
@@ -62,9 +65,9 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/manager/m
           <Link
             key={tab.key}
             href={tab.href}
-            aria-current={period === tab.key ? "page" : undefined}
+            aria-current={tab.active ? "page" : undefined}
             className={`inline-flex min-h-11 items-center rounded-md border px-4 ${
-              period === tab.key ? "border-blue-700 bg-blue-700 text-white" : "border-zinc-300 dark:border-zinc-700"
+              tab.active ? "border-blue-700 bg-blue-700 text-white" : "border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
             }`}
           >
             {tab.label}
@@ -80,7 +83,7 @@ async function Dashboard({ searchParams }: { searchParams: PageProps<"/manager/m
             <label htmlFor="m-to" className="block text-sm font-medium">結束日</label>
             <input id="m-to" name="to" type="date" defaultValue={period === "custom" ? to : ""} className={inputClass} />
           </div>
-          <button type="submit" className={primaryButtonClass}>自訂區間</button>
+          <button type="submit" className={primaryButtonClass}>查詢自訂區間</button>
         </form>
       </div>
 

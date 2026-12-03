@@ -122,6 +122,30 @@ describe("AC-7.1 總覽頁", () => {
     expect((await listOverview(managerId, filter({ status: "all", from: "2026-12-05", to: "2026-12-07" }), true)).entries.map((e) => e.id)).toEqual([entryId, late]);
   });
 
+  it("未回應清單：剛回應過的成果可暫留在原位，總數不含暫留的", async () => {
+    const otherStaff = await makeUser("hua@example.com", [Role.staff], "林小華");
+    const early = await insertEntry(otherStaff, "2026-12-04", "較早送出的成果", { createdAt: taipei("2026-12-04T09:00") });
+    const never = await insertEntry(otherStaff, "2026-12-04", "從未回應的成果", { createdAt: taipei("2026-12-04T10:00") });
+    await toggleLike(managerId, early);
+
+    // 沒有暫留名單：回應後就從未回應清單消失
+    expect((await listOverview(managerId, filter(), true)).entries.map((e) => e.id)).toEqual([never, entryId]);
+    // 有暫留名單：留在原本的位置（依送出時間），並標示已回應
+    const kept = await listOverview(managerId, filter(), true, [early]);
+    expect(kept.entries.map((e) => [e.id, e.responded])).toEqual([[early, true], [never, false], [entryId, false]]);
+    expect(kept.total).toBe(2);
+    // 暫留名單仍須符合其他篩選條件；不存在的編號略過
+    expect((await listOverview(managerId, filter({ user: String(staffId) }), true, [early, 99999])).entries.map((e) => e.id)).toEqual([entryId]);
+    // 只對「未回應」清單有作用
+    expect((await listOverview(managerId, filter({ status: "responded" }), true, [never])).entries.map((e) => e.id)).toEqual([early]);
+  });
+
+  it("暫留名單不會把主管自己的成果帶進他的未回應清單", async () => {
+    const own = await insertEntry(bossStaffId, "2026-12-07", "主任自己的成果");
+    await toggleLike(managerId, own);
+    expect((await listOverview(bossStaffId, filter(), true, [own])).entries.map((e) => e.id)).toEqual([entryId]);
+  });
+
   it("每頁 50 筆", async () => {
     // 同一天最多 3 筆，所以每 3 筆往前一天；送出時間仍依序遞增
     const dayOf = (i: number) => new Date(Date.UTC(2026, 11, 4 - Math.floor(i / 3))).toISOString().slice(0, 10);

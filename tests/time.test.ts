@@ -31,3 +31,39 @@ describe("可替換的時鐘", () => {
     expect(formatTaipeiDateTime(now())).toBe("2026/12/05（六）16:30");
   });
 });
+
+describe("日期區間的快捷選項", () => {
+  it("今天、本週（週一起）、本月、今年，結束日都是今天", async () => {
+    const { datePresets } = await import("../lib/time");
+    // 2026-12-03 是週四
+    expect(datePresets("2026-12-03").map((p) => [p.label, p.from, p.to])).toEqual([
+      ["今天", "2026-12-03", "2026-12-03"],
+      ["本週", "2026-11-30", "2026-12-03"],
+      ["本月", "2026-12-01", "2026-12-03"],
+      ["今年", "2026-01-01", "2026-12-03"],
+    ]);
+  });
+});
+
+describe("導覽列：目前所在的連結", () => {
+  it("取最長的相符連結；子頁面歸在上層連結；不相符時沒有", async () => {
+    const { activeHref } = await import("../lib/nav");
+    const hrefs = ["/staff", "/staff/results", "/manager", "/manager/status", "/admin", "/rubric"];
+    expect(activeHref("/staff", hrefs)).toBe("/staff");
+    expect(activeHref("/staff/results", hrefs)).toBe("/staff/results");
+    expect(activeHref("/manager/status", hrefs)).toBe("/manager/status");
+    expect(activeHref("/manager/review", hrefs)).toBe("/manager");
+    expect(activeHref("/admin/users/3", hrefs)).toBe("/admin");
+    expect(activeHref("/staffing", hrefs)).toBeNull();
+  });
+});
+
+describe("新增表單：留白的格子", () => {
+  it("四個欄位都沒填才算留白；只勾推薦也算留白", async () => {
+    const { isBlankEntryInput, EMPTY_ENTRY_INPUT } = await import("../lib/entry-rules");
+    expect(isBlankEntryInput(EMPTY_ENTRY_INPUT)).toBe(true);
+    expect(isBlankEntryInput({ ...EMPTY_ENTRY_INPUT, recommended: true })).toBe(true);
+    expect(isBlankEntryInput({ ...EMPTY_ENTRY_INPUT, quantValue: "3" })).toBe(false);
+    expect(isBlankEntryInput({ ...EMPTY_ENTRY_INPUT, content: "完成初稿" })).toBe(false);
+  });
+});

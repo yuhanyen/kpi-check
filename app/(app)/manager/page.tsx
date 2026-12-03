@@ -14,7 +14,11 @@ import {
   staffOptions,
   type ResponseFilter,
 } from "@/lib/overview";
+import { readKeepIds } from "@/lib/overview-keep";
 import { getSettings } from "@/lib/settings";
+import { datePresets } from "@/lib/time";
+import { DatePresetLinks } from "@/components/date-presets";
+import { clearKeepAction } from "./actions";
 
 export const metadata: Metadata = {
   title: "填報總覽｜每日工作成果填報系統",
@@ -25,11 +29,26 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/manager">[
   const manager = await requireRole(Role.manager);
   const { aiEnabled } = await getSettings();
   const filter = parseOverviewFilter(await searchParams, aiEnabled);
-  const [result, users] = await Promise.all([listOverview(manager.id, filter, aiEnabled), staffOptions()]);
+  const query = overviewQuery(filter);
+  // 「未回應」清單中剛回應過的成果暫時留在原位，方便接著評分或留言
+  const view = `/manager${query}`;
+  const keepIds = filter.status === "unresponded" ? await readKeepIds(view) : [];
+  const [result, users] = await Promise.all([listOverview(manager.id, filter, aiEnabled, keepIds), staffOptions()]);
+  const keep = filter.status === "unresponded" ? { view, ids: keepIds } : undefined;
+  const keptCount = result.entries.filter((entry) => entry.responded).length;
 
   return (
     <>
       <h1 className="text-2xl font-semibold">填報總覽</h1>
+
+      <div className="mt-4">
+        <DatePresetLinks
+          presets={datePresets()}
+          from={filter.from}
+          to={filter.to}
+          hrefFor={(preset) => `/manager${overviewQuery(filter, { from: preset.from, to: preset.to, page: 1 })}`}
+        />
+      </div>
 
       <form method="get" action="/manager" className="mt-4 grid gap-3 rounded-lg border border-zinc-200 p-4 sm:grid-cols-3 lg:grid-cols-6 dark:border-zinc-800">
         <div>
@@ -85,13 +104,21 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/manager">[
       <p className="mt-4 text-zinc-600 dark:text-zinc-400" data-testid="overview-total">
         共 {result.total} 筆{filter.status === "unresponded" ? "未回應的成果（不含你自己的）" : "成果"}，依送出時間由舊到新排列。
       </p>
+      {keep && keptCount > 0 && (
+        <form action={clearKeepAction} className="mt-2 flex flex-wrap items-center gap-3 text-sm text-zinc-600 dark:text-zinc-400" data-testid="kept-note">
+          <span>另有 {keptCount} 筆你剛回應過，先留在原位（標示「✓ 已回應」），方便接著評分或留言。</span>
+          <button type="submit" className={`${secondaryButtonClass} px-3 text-sm`}>
+            從清單移除
+          </button>
+        </form>
+      )}
 
       {result.entries.length === 0 ? (
         <p className="mt-6 text-zinc-500">沒有符合條件的成果。</p>
       ) : (
         <div className="mt-4 space-y-4">
           {result.entries.map((entry) => (
-            <ReviewCard key={entry.id} entry={entry} />
+            <ReviewCard key={entry.id} entry={entry} keep={keep} backQuery={query} />
           ))}
         </div>
       )}

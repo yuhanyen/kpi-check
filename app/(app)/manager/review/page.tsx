@@ -7,7 +7,7 @@ import { linkClass } from "@/components/ui";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import { DAY_STATUS_LABELS } from "@/lib/entry-rules";
-import { getReviewDay } from "@/lib/overview";
+import { getReviewDay, overviewQuery, parseOverviewFilter } from "@/lib/overview";
 import { markDayRead } from "@/lib/reviews";
 import { getSettings } from "@/lib/settings";
 import { formatDateLabel, isValidDateString } from "@/lib/time";
@@ -30,10 +30,14 @@ async function ReviewDay({ searchParams }: { searchParams: PageProps<"/manager/r
   const day = await getReviewDay(manager.id, userId, date, aiEnabled);
   if (!day) notFound();
 
+  // 從總覽頁點進來時帶著當時的篩選條件（back）；重新解析後再組回網址，不直接使用傳入的字串
+  const back = typeof params.back === "string" ? params.back : "";
+  const backFilter = parseOverviewFilter(Object.fromEntries(new URLSearchParams(back)), aiEnabled);
+
   return (
     <>
       <p>
-        <Link href="/manager" className={linkClass}>
+        <Link href={`/manager${overviewQuery(backFilter)}`} className={linkClass}>
           ← 回填報總覽
         </Link>
       </p>

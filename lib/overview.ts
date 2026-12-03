@@ -81,8 +81,33 @@ function matches(entry: EntryDoc, managerId: number, filter: OverviewFilter): bo
 
 const byCreated = (a: EntryDoc, b: EntryDoc) => a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id;
 
-/** 依篩選條件取出成果（已排序），回傳總數與這一頁。 */
-async function queryEntries(managerId: number, filter: OverviewFilter): Promise<{ total: number; page: number; pageCount: number; entries: EntryDoc[] }> {
+/** 「剛回應、暫時留在原位」最多保留幾筆（一頁的筆數） */
+export const MAX_KEEP_IDS = OVERVIEW_PAGE_SIZE;
+
+/** 整理暫留的成果編號：只留正整數、去重複、限制筆數。 */
+export function cleanKeepIds(raw: readonly unknown[]): number[] {
+  const ids = raw.map(Number).filter((id) => Number.isInteger(id) && id > 0);
+  return [...new Set(ids)].slice(-MAX_KEEP_IDS);
+}
+
+/**
+ * 「未回應」清單中，主管剛回應過的成果暫時留在原位（keepIds），
+ * 不然按一下 👍 卡片就消失，沒辦法接著評分或留言。只保留已回應、且符合其他篩選條件的成果。
+ */
+async function keptEntries(managerId: number, filter: OverviewFilter, keepIds: readonly number[]): Promise<EntryDoc[]> {
+  if (filter.status !== "unresponded" || keepIds.length === 0) return [];
+  const snaps = await Promise.all(cleanKeepIds(keepIds).map((id) => col(C.entries).doc(String(id)).get()));
+  return snaps
+    .map((snap) => data<EntryDoc>(snap))
+    .filter((entry): entry is EntryDoc => !!entry && entry.responded && entry.userId !== managerId && matches(entry, managerId, { ...filter, status: "all" }));
+}
+
+/** 依篩選條件取出成果（已排序），回傳總數與這一頁。total 不含暫留的已回應成果。 */
+async function queryEntries(
+  managerId: number,
+  filter: OverviewFilter,
+  keepIds: readonly number[] = [],
+): Promise<{ total: number; page: number; pageCount: number; entries: EntryDoc[] }> {
   const entries = col(C.entries);
   let candidates: EntryDoc[] | null = null;
   if (filter.from || filter.to) {
@@ -100,10 +125,12 @@ async function queryEntries(managerId: number, filter: OverviewFilter): Promise<
   }
 
   if (candidates) {
-    const filtered = candidates.filter((entry) => matches(entry, managerId, filter)).sort(byCreated);
-    const pageCount = Math.max(1, Math.ceil(filtered.length / OVERVIEW_PAGE_SIZE));
+    const filtered = candidates.filter((entry) => matches(entry, managerId, filter));
+    // 暫留的成果排回原本的位置（依送出時間），分頁才不會跳動
+    const shown = [...filtered, ...(await keptEntries(managerId, filter, keepIds))].sort(byCreated);
+    const pageCount = Math.max(1, Math.ceil(shown.length / OVERVIEW_PAGE_SIZE));
     const page = Math.min(filter.page, pageCount);
-    return { total: filtered.length, page, pageCount, entries: filtered.slice((page - 1) * OVERVIEW_PAGE_SIZE, page * OVERVIEW_PAGE_SIZE) };
+    return { total: filtered.length, page, pageCount, entries: shown.slice((page - 1) * OVERVIEW_PAGE_SIZE, page * OVERVIEW_PAGE_SIZE) };
   }
 
   // 沒有其他篩選的「全部」或「已回應」：直接依送出時間分頁查詢
@@ -129,6 +156,8 @@ export type ReviewEntry = {
   recommended: boolean;
   createdAt: Date;
   currentScore: number | null;
+  /** 曾有主管回應（評分、⭐、👍、留言任一項） */
+  responded: boolean;
   own: boolean;
   likeCount: number;
   likedByMe: boolean;
@@ -163,6 +192,7 @@ async function toReviewEntries(entries: EntryDoc[], managerId: number, aiEnabled
       recommended: entry.recommended,
       createdAt: entry.createdAt,
       currentScore: entry.currentScore,
+      responded: entry.responded,
       own: entry.userId === managerId,
       likeCount: entry.likeManagerIds.length,
       likedByMe: entry.likeManagerIds.includes(managerId),
@@ -196,8 +226,8 @@ async function toReviewEntries(entries: EntryDoc[], managerId: number, aiEnabled
   });
 }
 
-export async function listOverview(managerId: number, filter: OverviewFilter, aiEnabled: boolean) {
-  const result = await queryEntries(managerId, filter);
+export async function listOverview(managerId: number, filter: OverviewFilter, aiEnabled: boolean, keepIds: readonly number[] = []) {
+  const result = await queryEntries(managerId, filter, keepIds);
   return { total: result.total, page: result.page, pageCount: result.pageCount, entries: await toReviewEntries(result.entries, managerId, aiEnabled) };
 }
 

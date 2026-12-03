@@ -80,6 +80,19 @@ export function cleanEntryInput(raw: {
   };
 }
 
+/**
+ * 新增表單一次可填多件成果：第 1 件的欄位名稱不加後綴（content、quantValue…），
+ * 第 2、3 件加上 2、3（content2、content3…）。
+ */
+export const ENTRY_SLOT_SUFFIXES = ["", "2", "3"] as const;
+
+export const EMPTY_ENTRY_INPUT: EntryInput = { content: "", quantValue: "", unitChoice: "", customUnit: "", recommended: false };
+
+/** 這一件完全沒填（留白的格子送出時略過）。只勾了「推薦為亮點」也算沒填。 */
+export function isBlankEntryInput(input: EntryInput): boolean {
+  return !input.content && !input.quantValue && !input.unitChoice && !input.customUnit;
+}
+
 /** 欄位檢查（AC-4.2、AC-4.3）。通過時 errors 為空物件。 */
 export function validateEntryInput(input: EntryInput): { errors: EntryErrors; values?: EntryValues } {
   const errors: EntryErrors = {};

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { CommentForm } from "@/components/review/comment-form";
-import { linkClass, secondaryButtonClass } from "@/components/ui";
+import { linkClass, primaryButtonClass, secondaryButtonClass } from "@/components/ui";
 import {
   acceptAiAction,
   commentAction,
@@ -24,11 +24,104 @@ const toggleClass = (active: boolean) =>
       : "border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
   }`;
 
-/** 主管畫面的一筆成果：AI 初評、分數、👍、⭐、留言（總覽頁與明細頁共用）。 */
-export function ReviewCard({ entry, detail = false }: { entry: ReviewEntry; detail?: boolean }) {
+type Props = {
+  entry: ReviewEntry;
+  /** 明細頁：所有操作都直接展開，並顯示歷程 */
+  detail?: boolean;
+  /** 總覽頁的「未回應」清單：回應後把這筆暫留在原位（view＝目前的篩選條件，ids＝已暫留的成果） */
+  keep?: { view: string; ids: number[] };
+  /** 總覽頁目前的篩選條件（網址參數），從明細返回時帶回來 */
+  backQuery?: string;
+};
+
+/**
+ * 主管畫面的一筆成果：AI 初評、分數、👍、⭐、留言（總覽頁與明細頁共用）。
+ * 總覽頁只把最常用的「同意、👍、⭐」放在外面，改分數、留言、重新初評收進「更多」；
+ * 沒有 AI 建議可以同意時，分數按鈕直接顯示。
+ */
+export function ReviewCard({ entry, detail = false, keep, backQuery = "" }: Props) {
   const quant = formatQuant(entry.quantValue, entry.quantUnit);
   const ai = entry.ai;
-  const hidden = <input type="hidden" name="entryId" value={entry.id} />;
+  const aiDone = ai?.status === "done";
+  const hidden = (
+    <>
+      <input type="hidden" name="entryId" value={entry.id} />
+      {keep && (
+        <>
+          <input type="hidden" name="keepView" value={keep.view} />
+          <input type="hidden" name="keepIds" value={keep.ids.join(",")} />
+        </>
+      )}
+    </>
+  );
+  const detailHref = `/manager/review?user=${entry.userId}&date=${entry.workDate}${backQuery ? `&back=${encodeURIComponent(backQuery)}` : ""}`;
+
+  const scoreForm = (
+    <ActionForm action={setScoreAction} className="flex flex-wrap items-center gap-2">
+      {hidden}
+      <span className="text-sm font-medium" id={`score-label-${entry.id}`}>
+        分數{entry.currentScore !== null ? `（目前 ${entry.currentScore} 分）` : "（尚未評分）"}
+      </span>
+      {[1, 2, 3, 4, 5].map((score) => (
+        <button
+          key={score}
+          type="submit"
+          name="score"
+          value={score}
+          aria-pressed={entry.currentScore === score}
+          aria-label={`評 ${score} 分`}
+          className={`${toggleClass(entry.currentScore === score)} w-11`}
+        >
+          {score}
+        </button>
+      ))}
+    </ActionForm>
+  );
+  const acceptForm = aiDone && (
+    <ActionForm action={acceptAiAction}>
+      {hidden}
+      <button
+        type="submit"
+        className={`${entry.currentScore === null ? primaryButtonClass : secondaryButtonClass} px-3 ${detail ? "text-sm" : ""}`}
+      >
+        同意（評 {ai.suggestedScore} 分）
+      </button>
+    </ActionForm>
+  );
+  const reevaluateForm = (
+    <ActionForm action={reevaluateAction} showMessage={ai?.status === "failed"}>
+      {hidden}
+      <button type="submit" className={`${secondaryButtonClass} px-3 text-sm`}>
+        重新初評
+      </button>
+    </ActionForm>
+  );
+  const reactionForms = (
+    <>
+      <ActionForm action={toggleLikeAction} showMessage={false}>
+        {hidden}
+        <button type="submit" aria-pressed={entry.likedByMe} className={toggleClass(entry.likedByMe)}>
+          👍 {entry.likedByMe ? "已按讚" : "按讚"}
+        </button>
+      </ActionForm>
+      <ActionForm action={toggleStarAction} showMessage={false}>
+        {hidden}
+        <button type="submit" aria-pressed={entry.starred} className={toggleClass(entry.starred)}>
+          ⭐ {entry.starred ? "已選為亮點" : "選為亮點"}
+        </button>
+      </ActionForm>
+    </>
+  );
+  const comments = entry.comments.length > 0 && (
+    <ul className="mt-3 space-y-1 border-l-2 border-zinc-200 pl-3 text-sm dark:border-zinc-700">
+      {entry.comments.map((comment) => (
+        <li key={comment.id}>
+          <span className="font-medium">{comment.managerName}</span>：{comment.text}
+          <span className="ml-2 text-zinc-500">{formatTaipeiDateTime(comment.createdAt)}</span>
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
     <article data-entry-id={entry.id} className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
@@ -37,11 +130,16 @@ export function ReviewCard({ entry, detail = false }: { entry: ReviewEntry; deta
           {entry.userName}
           {entry.userDisabled && <span className={`${chip} ml-2 bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200`}>已停用</span>}
           <span className="ml-2 text-sm font-normal text-zinc-500">{formatDateLabel(entry.workDate)}</span>
+          {keep && entry.responded && (
+            <span className={`${chip} ml-2 bg-green-50 font-normal text-green-800 dark:bg-green-950 dark:text-green-200`} data-testid="kept-chip">
+              ✓ 已回應
+            </span>
+          )}
         </p>
         <p className="text-sm text-zinc-500">
           送出 {formatTaipeiDateTime(entry.createdAt)}
           {!detail && (
-            <Link href={`/manager/review?user=${entry.userId}&date=${entry.workDate}`} className={`${linkClass} ml-3`}>
+            <Link href={detailHref} className={`${linkClass} ml-3`}>
               明細
             </Link>
           )}
@@ -54,6 +152,7 @@ export function ReviewCard({ entry, detail = false }: { entry: ReviewEntry; deta
         {entry.recommended && <span className={`${chip} bg-amber-50 text-amber-800 dark:bg-amber-950 dark:text-amber-200`}>同仁推薦為亮點</span>}
         {entry.likeCount > 0 && <span className={chip}>👍 {entry.likeCount}</span>}
         {entry.starred && <span className={chip}>⭐ 亮點</span>}
+        {!detail && aiDone && entry.currentScore !== null && <span className={chip}>目前 {entry.currentScore} 分</span>}
       </div>
 
       {ai && (
@@ -62,14 +161,7 @@ export function ReviewCard({ entry, detail = false }: { entry: ReviewEntry; deta
           {ai.status === "failed" && (
             <div className="flex flex-wrap items-center gap-3">
               <p className="text-red-700 dark:text-red-300">🤖 {AI_FAILED_LABEL}</p>
-              {!entry.own && (
-                <ActionForm action={reevaluateAction}>
-                  {hidden}
-                  <button type="submit" className={`${secondaryButtonClass} px-3 text-sm`}>
-                    重新初評
-                  </button>
-                </ActionForm>
-              )}
+              {!entry.own && reevaluateForm}
             </div>
           )}
           {ai.status === "done" && (
@@ -86,20 +178,10 @@ export function ReviewCard({ entry, detail = false }: { entry: ReviewEntry; deta
                   </span>
                 ))}
               </div>
-              {!entry.own && (
+              {detail && !entry.own && (
                 <div className="flex flex-wrap gap-3">
-                  <ActionForm action={acceptAiAction}>
-                    {hidden}
-                    <button type="submit" className={`${secondaryButtonClass} px-3 text-sm`}>
-                      同意（評 {ai.suggestedScore} 分）
-                    </button>
-                  </ActionForm>
-                  <ActionForm action={reevaluateAction} showMessage={false}>
-                    {hidden}
-                    <button type="submit" className={`${secondaryButtonClass} px-3 text-sm`}>
-                      重新初評
-                    </button>
-                  </ActionForm>
+                  {acceptForm}
+                  {reevaluateForm}
                 </div>
               )}
             </div>
@@ -108,66 +190,50 @@ export function ReviewCard({ entry, detail = false }: { entry: ReviewEntry; deta
       )}
 
       {entry.own ? (
-        <p className="mt-3 text-sm text-zinc-500">這是你自己的成果，不能評分或回應。</p>
-      ) : (
-        <div className="mt-3 space-y-3">
-          <ActionForm action={setScoreAction} className="flex flex-wrap items-center gap-2">
-            {hidden}
-            <span className="text-sm font-medium" id={`score-label-${entry.id}`}>
-              分數{entry.currentScore !== null ? `（目前 ${entry.currentScore} 分）` : "（尚未評分）"}
-            </span>
-            {[1, 2, 3, 4, 5].map((score) => (
-              <button
-                key={score}
-                type="submit"
-                name="score"
-                value={score}
-                aria-pressed={entry.currentScore === score}
-                aria-label={`評 ${score} 分`}
-                className={`${toggleClass(entry.currentScore === score)} w-11`}
-              >
-                {score}
-              </button>
-            ))}
-          </ActionForm>
-          <div className="flex flex-wrap gap-3">
-            <ActionForm action={toggleLikeAction} showMessage={false}>
-              {hidden}
-              <button type="submit" aria-pressed={entry.likedByMe} className={toggleClass(entry.likedByMe)}>
-                👍 {entry.likedByMe ? "已按讚" : "按讚"}
-              </button>
-            </ActionForm>
-            <ActionForm action={toggleStarAction} showMessage={false}>
-              {hidden}
-              <button type="submit" aria-pressed={entry.starred} className={toggleClass(entry.starred)}>
-                ⭐ {entry.starred ? "已選為亮點" : "選為亮點"}
-              </button>
-            </ActionForm>
-          </div>
-        </div>
-      )}
-
-      {entry.comments.length > 0 && (
-        <ul className="mt-3 space-y-1 border-l-2 border-zinc-200 pl-3 text-sm dark:border-zinc-700">
-          {entry.comments.map((comment) => (
-            <li key={comment.id}>
-              <span className="font-medium">{comment.managerName}</span>：{comment.text}
-              <span className="ml-2 text-zinc-500">{formatTaipeiDateTime(comment.createdAt)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {detail && (
         <>
-          {!entry.own && (
-            <div className="mt-4">
-              <CommentForm entryId={entry.id} action={commentAction} />
+          <p className="mt-3 text-sm text-zinc-500">這是你自己的成果，不能評分或回應。</p>
+          {comments}
+        </>
+      ) : detail ? (
+        <>
+          <div className="mt-3 space-y-3">
+            {scoreForm}
+            <div className="flex flex-wrap gap-3">{reactionForms}</div>
+          </div>
+          {comments}
+          <div className="mt-4">
+            <CommentForm entryId={entry.id} action={commentAction} />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="mt-3 space-y-3">
+            {!aiDone && scoreForm}
+            <div className="flex flex-wrap items-start gap-3">
+              {acceptForm}
+              {reactionForms}
             </div>
-          )}
-          <History entry={entry} />
+          </div>
+          {comments}
+          <details className="mt-2">
+            <summary className={`${linkClass} inline-block cursor-pointer py-2 text-sm`}>{aiDone ? "改分數、留言、重新初評" : "留言"}</summary>
+            <div className="mt-2 space-y-4">
+              {aiDone && scoreForm}
+              <CommentForm entryId={entry.id} action={commentAction}>
+                {keep && (
+                  <>
+                    <input type="hidden" name="keepView" value={keep.view} />
+                    <input type="hidden" name="keepIds" value={keep.ids.join(",")} />
+                  </>
+                )}
+              </CommentForm>
+              {aiDone && reevaluateForm}
+            </div>
+          </details>
         </>
       )}
+
+      {detail && <History entry={entry} />}
     </article>
   );
 }
