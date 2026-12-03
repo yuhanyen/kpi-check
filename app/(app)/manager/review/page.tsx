@@ -37,9 +37,15 @@ async function ReviewDay({ searchParams }: { searchParams: PageProps<"/manager/r
   return (
     <>
       <p>
-        <Link href={`/manager${overviewQuery(backFilter)}`} className={linkClass}>
-          ← 回填報總覽
-        </Link>
+        {back === "today" ? (
+          <Link href="/manager/today" className={linkClass}>
+            ← 回今日待辦
+          </Link>
+        ) : (
+          <Link href={`/manager${overviewQuery(backFilter)}`} className={linkClass}>
+            ← 回填報總覽
+          </Link>
+        )}
       </p>
       <h1 className="mt-4 text-2xl font-semibold">
         {day.user.name}｜{formatDateLabel(date)}

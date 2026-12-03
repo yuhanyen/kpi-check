@@ -6,15 +6,17 @@ import type { CommentState } from "@/app/(app)/manager/actions";
 
 type Props = {
   entryId: number;
+  /** 同一頁有兩個同一筆成果的留言表單時，用來區分欄位 id */
+  idSuffix?: string;
   action: (prev: CommentState, formData: FormData) => Promise<CommentState>;
   /** 額外的隱藏欄位 */
   children?: ReactNode;
 };
 
 /** 主管留言（AC-7.6）。錯誤顯示在欄位下方。 */
-export function CommentForm({ entryId, action, children }: Props) {
+export function CommentForm({ entryId, action, children, idSuffix = "" }: Props) {
   const [state, formAction, pending] = useActionState(action, {});
-  const id = `comment-${entryId}`;
+  const id = `comment-${entryId}${idSuffix}`;
   return (
     <form action={formAction} noValidate className="space-y-2">
       <input type="hidden" name="entryId" value={entryId} />

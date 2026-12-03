@@ -248,6 +248,17 @@ export async function listOverview(managerId: number, filter: OverviewFilter, ai
   return { total: result.total, page: result.page, pageCount: result.pageCount, entries: await toReviewEntries(result.entries, managerId, aiEnabled) };
 }
 
+/**
+ * 某一天的亮點候選（與主管總集合信相同的條件）：同仁勾選推薦，或（AI 開啟時）AI 標為候選；
+ * 不含主管自己的成果。已經標 ⭐ 的也列出來（starred 為 true），畫面上才不會一標就消失。
+ */
+export async function listCandidates(managerId: number, date: string, aiEnabled: boolean): Promise<ReviewEntry[]> {
+  const entries = rows<EntryDoc>(await col(C.entries).where("workDate", "==", date).get())
+    .filter((entry) => entry.userId !== managerId && (entry.recommended || (aiEnabled && entry.aiCandidate)))
+    .sort(byCreated);
+  return toReviewEntries(entries, managerId, aiEnabled);
+}
+
 /** 某同仁某日的明細。 */
 export async function getReviewDay(managerId: number, userId: number, date: string, aiEnabled: boolean) {
   const user = await getUser(userId);

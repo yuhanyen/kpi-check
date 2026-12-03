@@ -1,13 +1,12 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ReviewCard, reviewDayHref } from "@/components/review/review-card";
-import { inputClass, linkClass, primaryButtonClass, secondaryButtonClass } from "@/components/ui";
+import { ReviewGroups } from "@/components/review/review-groups";
+import { inputClass, primaryButtonClass, secondaryButtonClass } from "@/components/ui";
 import { AI_FLAG_LABELS, AI_FLAGS } from "@/lib/ai/types";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import {
-  groupByDay,
   listOverview,
   overviewQuery,
   parseOverviewFilter,
@@ -17,7 +16,7 @@ import {
 } from "@/lib/overview";
 import { readKeepIds } from "@/lib/overview-keep";
 import { getSettings } from "@/lib/settings";
-import { datePresets, formatDateLabel } from "@/lib/time";
+import { datePresets } from "@/lib/time";
 import { DatePresetLinks } from "@/components/date-presets";
 import { clearKeepAction } from "./actions";
 
@@ -117,36 +116,8 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/manager">[
       {result.entries.length === 0 ? (
         <p className="mt-6 text-zinc-500">沒有符合條件的成果。</p>
       ) : (
-        <div className="mt-4 space-y-4">
-          {/* 同一位同仁、同一天的成果放在同一個區塊；區塊內每一筆各自評分、👍、⭐ */}
-          {groupByDay(result.entries).map((group) => (
-            <section
-              key={group.key}
-              aria-label={`${group.userName} ${formatDateLabel(group.workDate)} 的成果`}
-              data-group={group.key}
-              className="rounded-lg border border-zinc-200 dark:border-zinc-800"
-            >
-              <header className="flex flex-wrap items-baseline justify-between gap-2 rounded-t-lg bg-zinc-50 px-4 py-3 dark:bg-zinc-900">
-                <h2 className="flex flex-wrap items-baseline gap-2 font-semibold">
-                  {group.userName}
-                  {group.userDisabled && (
-                    <span className="rounded bg-zinc-200 px-2 py-0.5 text-sm font-normal text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200">已停用</span>
-                  )}
-                  <span className="text-sm font-normal text-zinc-500">
-                    {formatDateLabel(group.workDate)}｜{group.entries.length} 筆
-                  </span>
-                </h2>
-                <Link href={reviewDayHref(group.userId, group.workDate, query)} className={`${linkClass} text-sm`}>
-                  明細
-                </Link>
-              </header>
-              <div className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                {group.entries.map((entry) => (
-                  <ReviewCard key={entry.id} entry={entry} keep={keep} backQuery={query} grouped />
-                ))}
-              </div>
-            </section>
-          ))}
+        <div className="mt-4">
+          <ReviewGroups entries={result.entries} keep={keep} backQuery={query} />
         </div>
       )}
 

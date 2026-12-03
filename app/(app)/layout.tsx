@@ -26,6 +26,7 @@ const NAV_GROUPS: { name: string; items: NavItem[] }[] = [
   {
     name: "主管",
     items: [
+      { roles: [Role.manager], label: "今日待辦", href: "/manager/today" },
       { roles: [Role.manager], label: "填報總覽", href: "/manager" },
       { roles: [Role.manager], label: "繳交狀態", href: "/manager/status" },
       { roles: [Role.manager, Role.admin], label: "指標", href: "/manager/metrics" },

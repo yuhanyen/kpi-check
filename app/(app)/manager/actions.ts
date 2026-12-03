@@ -10,7 +10,10 @@ import type { ActionState } from "@/components/action-form";
 import { requireRole, requireWriteRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import { processEvaluation, requestReevaluation } from "@/lib/ai/queue";
+import { MANUAL_REMINDER_COOLDOWN_MINUTES, sendManualReminders } from "@/lib/jobs/reminder";
+import { MAIL_RETRY_MINUTES } from "@/lib/mail/send";
 import { clearKeepIds, writeKeepIds } from "@/lib/overview-keep";
+import { todayInTaipei } from "@/lib/time";
 import { acceptAiSuggestion, addComment, setScore, toggleLike, toggleStar, type ReviewResult } from "@/lib/reviews";
 
 function readEntryId(formData: FormData): number | null {
@@ -38,6 +41,25 @@ async function run(formData: FormData, fn: (managerId: number, entryId: number) 
   await keepVisible(formData, entryId);
   refresh();
   return { message: result.message };
+}
+
+/**
+ * 今日待辦：補寄催填信給今天應填、尚未填的同仁（最近 60 分鐘內已收過催填信的人略過）。
+ * 信件與排程催填信相同，都會寫入寄信紀錄。
+ */
+export async function sendReminderNowAction(): Promise<ActionState> {
+  await requireWriteRole(Role.manager);
+  const result = await sendManualReminders(todayInTaipei());
+  if (!result.workday) return { error: "今天不是工作日，不寄催填信" };
+  refresh();
+  const { sent, failed, skipped } = result;
+  if (sent + failed + skipped === 0) return { message: "目前沒有人需要催填" };
+  const parts = [
+    sent + failed > 0 ? `已補寄 ${sent + failed} 封催填信` : "沒有補寄",
+    failed > 0 ? `其中 ${failed} 封寄送失敗，${MAIL_RETRY_MINUTES} 分鐘後自動重試` : "",
+    skipped > 0 ? `${skipped} 人在 ${MANUAL_REMINDER_COOLDOWN_MINUTES} 分鐘內已收過，略過` : "",
+  ];
+  return { message: `${parts.filter(Boolean).join("；")}。` };
 }
 
 /** 把暫留在「未回應」清單的已回應成果移除（只清掉畫面用的 cookie，不修改資料）。 */

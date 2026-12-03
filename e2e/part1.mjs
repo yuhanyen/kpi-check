@@ -146,7 +146,8 @@ for (const path of [`/admin/users/${adminId}`, "/staff"]) {
 check("AC-1.4 越權停用沒有生效（管理員仍為啟用）", text((await admin.get(`/admin/users/${adminId}`)).html).includes("狀態：啟用"));
 
 const { client: chen } = await loginAs("chen@example.com");
-check("主管首頁導向 /manager", redirectTarget(await chen.get("/")) === "/manager");
+check("主管首頁導向 /manager/today（今日待辦）", redirectTarget(await chen.get("/")) === "/manager/today");
+check("主管可開啟今日待辦", text((await chen.get("/manager/today")).html).includes("今日待辦"));
 check("主管可開啟 /manager", text((await chen.get("/manager")).html).includes("填報總覽"));
 check("主管（無同仁、管理員角色）不能開 /staff、/admin",
   redirectTarget(await chen.get("/staff")) === "/forbidden" && redirectTarget(await chen.get("/admin")) === "/forbidden");

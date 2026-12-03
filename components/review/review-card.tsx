@@ -34,9 +34,11 @@ type Props = {
   backQuery?: string;
   /** 總覽頁：放在「同一人同一天」的區塊裡，姓名、日期與明細連結由區塊標題顯示，卡片本身不加外框 */
   grouped?: boolean;
+  /** 同一頁出現兩次同一筆成果時（今日待辦的待回應與亮點候選），用來區分欄位 id */
+  idSuffix?: string;
 };
 
-/** 某同仁某日的明細頁網址；backQuery 為總覽頁當時的篩選條件。 */
+/** 某同仁某日的明細頁網址；backQuery 為總覽頁當時的篩選條件，或 "today"（從今日待辦點進來）。 */
 export function reviewDayHref(userId: number, workDate: string, backQuery = ""): string {
   return `/manager/review?user=${userId}&date=${workDate}${backQuery ? `&back=${encodeURIComponent(backQuery)}` : ""}`;
 }
@@ -46,7 +48,7 @@ export function reviewDayHref(userId: number, workDate: string, backQuery = ""):
  * 總覽頁只把最常用的「同意、👍、⭐」放在外面，改分數、留言、重新初評收進「更多」；
  * 沒有 AI 建議可以同意時，分數按鈕直接顯示。
  */
-export function ReviewCard({ entry, detail = false, keep, backQuery = "", grouped = false }: Props) {
+export function ReviewCard({ entry, detail = false, keep, backQuery = "", grouped = false, idSuffix = "" }: Props) {
   const quant = formatQuant(entry.quantValue, entry.quantUnit);
   const ai = entry.ai;
   const aiDone = ai?.status === "done";
@@ -71,7 +73,7 @@ export function ReviewCard({ entry, detail = false, keep, backQuery = "", groupe
   const scoreForm = (
     <ActionForm action={setScoreAction} className="flex flex-wrap items-center gap-2">
       {hidden}
-      <span className="text-sm font-medium" id={`score-label-${entry.id}`}>
+      <span className="text-sm font-medium" id={`score-label-${entry.id}${idSuffix}`}>
         分數{entry.currentScore !== null ? `（目前 ${entry.currentScore} 分）` : "（尚未評分）"}
       </span>
       {[1, 2, 3, 4, 5].map((score) => (
@@ -234,7 +236,7 @@ export function ReviewCard({ entry, detail = false, keep, backQuery = "", groupe
             <summary className={`${linkClass} inline-block cursor-pointer py-2 text-sm`}>{aiDone ? "改分數、留言、重新初評" : "留言"}</summary>
             <div className="mt-2 space-y-4">
               {aiDone && scoreForm}
-              <CommentForm entryId={entry.id} action={commentAction}>
+              <CommentForm entryId={entry.id} action={commentAction} idSuffix={idSuffix}>
                 {keep && (
                   <>
                     <input type="hidden" name="keepView" value={keep.view} />

@@ -9,7 +9,8 @@ import { enqueueEvaluation, processEvaluation } from "@/lib/ai/queue";
 import { dayRef, setDayStatus } from "@/lib/entries";
 import { adminCreateLeave } from "@/lib/leaves";
 import { dueJobs, runDueJobs, runJob } from "@/lib/jobs";
-import { goodNewsCounts } from "@/lib/jobs/reminder";
+import { goodNewsCounts, sendManualReminders } from "@/lib/jobs/reminder";
+import { getManagerToday } from "@/lib/manager-today";
 import { isLastWorkdayOfWeek, NO_HIGHLIGHT_NOTE } from "@/lib/jobs/highlight";
 import { addComment, setScore, toggleLike, toggleStar } from "@/lib/reviews";
 import { cleanSettingsInput, getSettings, updateSettings } from "@/lib/settings";
@@ -129,6 +130,86 @@ describe("T6-3 催填信", () => {
     expect(huaMail.html).not.toContain("0 筆");
     const [meiMail] = await mailsTo("mei@example.com");
     expect(meiMail.html).not.toContain("近期好消息");
+  });
+});
+
+describe("今日待辦：主管手動補寄催填信", () => {
+  it("對象與排程催填信相同；60 分鐘內已收過的人略過；非工作日不寄", async () => {
+    at("2026-12-07T09:00");
+    await insertEntry(meiId, "2026-12-07", "已填寫的成果");
+
+    // 上午補寄：只有還沒填的林小華
+    at("2026-12-07T11:00");
+    expect(await sendManualReminders("2026-12-07")).toEqual({ workday: true, sent: 1, failed: 0, skipped: 0 });
+    expect((await all<DevMailDoc>(C.devMails)).map((m) => m.to)).toEqual(["hua@example.com"]);
+    expect((await all<EmailLogDoc>(C.emailLogs)).map((log) => log.type)).toEqual(["reminder"]);
+
+    // 30 分鐘後再按一次：略過，不重複寄
+    at("2026-12-07T11:30");
+    expect(await sendManualReminders("2026-12-07")).toEqual({ workday: true, sent: 0, failed: 0, skipped: 1 });
+    expect(await count(C.devMails)).toBe(1);
+
+    // 超過 60 分鐘後可以再寄；排程催填信剛寄過也算在 60 分鐘內
+    at("2026-12-07T12:01");
+    expect(await sendManualReminders("2026-12-07")).toMatchObject({ sent: 1, skipped: 0 });
+    at("2026-12-07T16:30");
+    expect((await runJob("reminder")).summary).toBe("寄出 1 封");
+    at("2026-12-07T16:45");
+    expect(await sendManualReminders("2026-12-07")).toMatchObject({ sent: 0, skipped: 1 });
+    expect(await count(C.devMails)).toBe(3);
+
+    // 週六不是工作日
+    at("2026-12-05T10:00");
+    expect(await sendManualReminders("2026-12-05")).toEqual({ workday: false, sent: 0, failed: 0, skipped: 0 });
+  });
+});
+
+describe("今日待辦：頁面資料與主管總集合信一致", () => {
+  it("今天的填報狀況、上一個工作日未填與連續天數、待回應、亮點候選", async () => {
+    const bossStaffId = await makeUser("both@example.com", [Role.staff, Role.manager], "丁主任");
+    // 上一個工作日 12/04（五）：王小美填了兩筆（一筆推薦、一筆已被標 ⭐），林小華沒填；丁主任自己也推薦了一筆
+    at("2026-12-04T10:00");
+    const recommended = await insertEntry(meiId, "2026-12-04", "推薦的成果", { recommended: true });
+    at("2026-12-04T10:05");
+    const starred = await insertEntry(meiId, "2026-12-04", "已被選為亮點的成果", { recommended: true });
+    at("2026-12-04T10:10");
+    const own = await insertEntry(bossStaffId, "2026-12-04", "主任自己的成果", { recommended: true });
+    at("2026-12-04T17:00");
+    await toggleStar(managerId, starred);
+    // 今天 12/07（一）：只有王小美填了
+    at("2026-12-07T09:30");
+    const todayEntry = await insertEntry(meiId, "2026-12-07", "今天的成果");
+    at("2026-12-07T10:00");
+
+    const data = await getManagerToday({ managerId: bossStaffId, aiEnabled: false, today: "2026-12-07" });
+    expect(data.fill).toMatchObject({ required: 3, filled: 1 });
+    expect(data.fill.pending.map((p) => p.name).sort()).toEqual(["丁主任", "林小華"].sort());
+    expect(data.previous).toMatchObject({ date: "2026-12-04" });
+    expect(data.previous!.missing.map((m) => [m.name, m.alert])).toEqual([["林小華", true]]);
+    // 待回應：不含主任自己的、也不含已回應（已標 ⭐）的
+    expect(data.pending.total).toBe(2);
+    expect(data.pending.entries.map((e) => e.id)).toEqual([recommended, todayEntry]);
+    // 亮點候選：上一個工作日同仁推薦的，不含主任自己的；已標 ⭐ 的仍列出但不算「尚未標」
+    expect(data.candidates).toMatchObject({ date: "2026-12-04", open: 1 });
+    expect(data.candidates!.entries.map((e) => [e.id, e.starred])).toEqual([[recommended, false], [starred, true]]);
+    expect(data.candidates!.entries.some((e) => e.id === own)).toBe(false);
+
+    // 回應後帶暫留名單：留在原位並標示已回應，總數少一筆
+    await toggleLike(bossStaffId, recommended);
+    const after = await getManagerToday({ managerId: bossStaffId, aiEnabled: false, today: "2026-12-07", keepIds: [recommended] });
+    expect(after.pending.total).toBe(1);
+    expect(after.pending.entries.map((e) => [e.id, e.responded])).toEqual([[recommended, true], [todayEntry, false]]);
+  });
+
+  it("待回應只列最早的 5 筆，總數為全部", async () => {
+    for (let i = 0; i < 7; i++) {
+      at(`2026-12-0${1 + Math.floor(i / 3)}T10:0${i}`);
+      await insertEntry(meiId, `2026-12-0${1 + Math.floor(i / 3)}`, `成果 ${i}`);
+    }
+    at("2026-12-07T10:00");
+    const data = await getManagerToday({ managerId, aiEnabled: false, today: "2026-12-07" });
+    expect(data.pending.total).toBe(7);
+    expect(data.pending.entries.map((e) => e.content)).toEqual(["成果 0", "成果 1", "成果 2", "成果 3", "成果 4"]);
   });
 });
 

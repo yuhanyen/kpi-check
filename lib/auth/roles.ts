@@ -14,7 +14,7 @@ export const ROLE_LABELS: Record<Role, string> = {
 /** 各角色的首頁 */
 export const ROLE_HOME: Record<Role, string> = {
   staff: "/staff",
-  manager: "/manager",
+  manager: "/manager/today",
   admin: "/admin",
 };
 
