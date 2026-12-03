@@ -70,6 +70,12 @@ export type LeaveDoc = {
 /** units/{id}、vagueTerms/{id}：清單項目（軟刪除） */
 export type ListItemDoc = { id: number; label: string; createdAt: Date; deletedAt: Date | null };
 
+/**
+ * departments/{id}：組織架構的部門（樹狀）。最上層（parentId 為 null）是企業本身。
+ * 名稱全系統唯一；人員的 unit 欄位存的是部門名稱，改名時一併更新人員。
+ */
+export type DepartmentDoc = { id: number; name: string; parentId: number | null; createdAt: Date; updatedAt: Date };
+
 /** auditLogs/{sortKey}：稽核紀錄 */
 export type AuditLogDoc = {
   id: string;

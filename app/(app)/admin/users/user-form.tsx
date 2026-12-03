@@ -11,11 +11,14 @@ import {
 import { ROLE_LABELS, ROLES } from "@/lib/auth/roles";
 import type { UserFormState } from "./actions";
 import type { UserInput } from "@/lib/users";
+import type { DepartmentOption } from "@/lib/departments";
 
 type Props = {
   mode: "create" | "edit";
   action: (prev: UserFormState, formData: FormData) => Promise<UserFormState>;
   initial?: UserInput;
+  /** 組織架構的部門（依樹狀順序）。有設定時「單位」改用下拉選單；沒有設定時維持自由填寫 */
+  departments?: DepartmentOption[];
 };
 
 const EMPTY: UserInput = { name: "", email: "", unit: "", title: "", roles: [] };
@@ -27,7 +30,7 @@ const TEXT_FIELDS: { name: "name" | "email" | "unit" | "title"; label: string; r
   { name: "title", label: "職稱" },
 ];
 
-export function UserForm({ mode, action, initial }: Props) {
+export function UserForm({ mode, action, initial, departments = [] }: Props) {
   const [state, formAction, pending] = useActionState(action, { values: initial });
   const values = state.values ?? initial ?? EMPTY;
   const errors = state.errors ?? {};
@@ -37,6 +40,40 @@ export function UserForm({ mode, action, initial }: Props) {
       {TEXT_FIELDS.map((field) => {
         const id = `user-${field.name}`;
         const error = errors[field.name];
+        if (field.name === "unit" && departments.length > 0) {
+          // 原本填的單位不在組織架構裡時仍保留為選項，避免一存檔就被清掉
+          const legacy = values.unit && !departments.some((dept) => dept.name === values.unit);
+          return (
+            <div key={field.name}>
+              <label htmlFor={id} className="block font-medium">
+                部門
+              </label>
+              <select
+                key={values.unit}
+                id={id}
+                name="unit"
+                defaultValue={values.unit}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? `${id}-error` : undefined}
+                className={`${inputClass} min-h-11`}
+              >
+                <option value="">（未設定）</option>
+                {legacy && <option value={values.unit}>{values.unit}（不在組織架構中）</option>}
+                {departments.map((dept) => (
+                  <option key={dept.id} value={dept.name}>
+                    {"　".repeat(dept.depth)}
+                    {dept.name}
+                  </option>
+                ))}
+              </select>
+              {error && (
+                <p id={`${id}-error`} className={fieldErrorClass}>
+                  {error}
+                </p>
+              )}
+            </div>
+          );
+        }
         return (
           <div key={field.name}>
             <label htmlFor={id} className="block font-medium">

@@ -18,6 +18,78 @@
   }
 }
 
+/*
+ * 組織圖的樹狀連接線：.org-tree 底下的巢狀 ul / li。
+ * 每個 li 上方畫一條橫線接到兄弟、一條直線接到自己；ul 上方的直線接回上層部門。
+ */
+.org-tree {
+  --org-line: #a1a1aa;
+  --org-gap: 1.25rem;
+}
+.org-tree ul {
+  display: flex;
+  justify-content: center;
+  position: relative;
+  padding-top: var(--org-gap);
+}
+.org-tree li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  padding: var(--org-gap) 0.5rem 0;
+}
+.org-tree li::before,
+.org-tree li::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 50%;
+  width: 50%;
+  height: var(--org-gap);
+  border-top: 1px solid var(--org-line);
+}
+.org-tree li::after {
+  right: auto;
+  left: 50%;
+  border-left: 1px solid var(--org-line);
+}
+.org-tree li:first-child::before,
+.org-tree li:last-child::after {
+  border-top: 0;
+}
+.org-tree li:only-child::after {
+  border-top: 0;
+}
+/* 子部門群上方接回上層的直線 */
+.org-tree ul ul::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  height: var(--org-gap);
+  border-left: 1px solid var(--org-line);
+}
+/* 最上層沒有上層可接 */
+.org-tree > ul {
+  padding-top: 0;
+  /* 比畫面寬時靠左並可左右捲動，不會被置中裁掉左半邊 */
+  width: max-content;
+  min-width: 100%;
+}
+.org-tree > ul > li {
+  padding-top: 0;
+}
+.org-tree > ul > li::before,
+.org-tree > ul > li::after {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  .org-tree {
+    --org-line: #52525b;
+  }
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

@@ -7,6 +7,7 @@ import { UserStatus } from "@/lib/enums";
 import { requireRole } from "@/lib/auth/guard";
 import { ROLES, Role } from "@/lib/auth/roles";
 import { getUser } from "@/lib/users";
+import { departmentOptions, listDepartments } from "@/lib/departments";
 import { formatLeaveRange, listLeaves } from "@/lib/leaves";
 import { formatTaipeiDateTime } from "@/lib/time";
 import { setUserStatusAction, updateUserAction } from "../actions";
@@ -45,6 +46,7 @@ async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["pa
       <UserForm
         mode="edit"
         action={updateUserAction.bind(null, user.id)}
+        departments={departmentOptions(await listDepartments())}
         initial={{
           name: user.name,
           email: user.email,

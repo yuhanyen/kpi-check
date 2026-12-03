@@ -7,7 +7,7 @@ import type { AuditLogDoc } from "@/lib/models";
 import { ROLE_LABELS, isRole } from "@/lib/auth/roles";
 import { now } from "@/lib/time";
 
-export type AuditEntity = "user" | "leave" | "calendar" | "setting" | "unit" | "vague_term" | "rubric";
+export type AuditEntity = "user" | "leave" | "calendar" | "setting" | "unit" | "vague_term" | "rubric" | "department";
 export type AuditAction = "create" | "update" | "delete" | "disable" | "enable" | "view_as";
 export type AuditValues = Record<string, unknown>;
 
@@ -85,6 +85,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   unit: "單位清單",
   vague_term: "空泛用語清單",
   rubric: "評分標準",
+  department: "部門",
 };
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -109,6 +110,7 @@ const FIELD_LABELS: Record<string, string> = {
   type: "類型",
   note: "說明",
   label: "名稱",
+  parent: "上層部門",
   reminderTime: "催填信時間",
   digestTime: "主管總集合信時間",
   feedbackTime: "回饋彙整信時間",

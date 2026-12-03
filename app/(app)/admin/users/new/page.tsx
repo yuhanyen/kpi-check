@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
+import { departmentOptions, listDepartments } from "@/lib/departments";
 import { createUserAction } from "../actions";
 import { UserForm } from "../user-form";
 
@@ -14,7 +15,7 @@ async function NewUserForm() {
   return (
     <>
       <h1 className="text-2xl font-semibold">新增人員</h1>
-      <UserForm mode="create" action={createUserAction} />
+      <UserForm mode="create" action={createUserAction} departments={departmentOptions(await listDepartments())} />
     </>
   );
 }

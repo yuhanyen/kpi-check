@@ -20,6 +20,7 @@ export const C = {
   calendar: "calendarExceptions",
   leaves: "leaves",
   settings: "settings",
+  departments: "departments",
   units: "units",
   vagueTerms: "vagueTerms",
   auditLogs: "auditLogs",

@@ -10,6 +10,7 @@ export const metadata: Metadata = {
 
 const ITEMS = [
   { href: "/admin/users", label: "人員管理", description: "新增、編輯、停用人員，設定角色與代為設定請假" },
+  { href: "/admin/departments", label: "組織架構", description: "建立企業與各層部門，供組織圖與人員的部門選單使用" },
   { href: "/admin/calendar", label: "行事曆", description: "設定放假日與補班日" },
   { href: "/admin/settings", label: "系統設定", description: "寄信時間、分數顯示、AI 初評、單位與空泛用語清單、評分標準" },
   { href: "/admin/mail-logs", label: "寄信紀錄", description: "每封信的寄送時間、狀態與失敗原因" },
