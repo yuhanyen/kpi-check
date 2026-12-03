@@ -25,27 +25,41 @@ const CELL_CLASSES: Record<CellState, string> = {
 
 const LEGEND: { state: CellState; text: string }[] = [
   { state: "filled", text: "當天有成果（數字為筆數）" },
-  { state: "routine", text: "例行事務或外出／出差（只選了快速狀態）" },
-  { state: "leave", text: "" },
+  { state: "routine", text: "今日以例行事務為主" },
+  { state: "out", text: "外出／出差" },
+  { state: "leave", text: "請假，不需填報" },
   { state: "missing", text: "應填但沒有填" },
   { state: "pending", text: "今天還沒填（今天尚未結束）" },
   { state: "off", text: "非工作日" },
 ];
 
 const cellBox = "inline-flex min-h-9 min-w-16 items-center justify-center rounded-md px-2 text-sm";
+const extraBox = "inline-flex min-h-6 items-center justify-center rounded px-1.5 text-xs";
 
+/** 一格可能有多項：主要狀態之外，同一天的快速狀態或請假也一併列出（例如「已填 2」＋「外出」）。 */
 function Cell({ userId, cell }: { userId: number; cell: GridCell }) {
   const label = cell.state === "filled" ? `已填 ${cell.entryCount}` : CELL_LABELS[cell.state];
-  const className = `${cellBox} ${CELL_CLASSES[cell.state]}`;
+  const content = (
+    <>
+      <span className={`${cellBox} ${CELL_CLASSES[cell.state]}`}>{label}</span>
+      {cell.extras.map((extra) => (
+        <span key={extra} className={`${extraBox} ${CELL_CLASSES[extra]}`} data-extra={extra}>
+          {CELL_LABELS[extra]}
+        </span>
+      ))}
+    </>
+  );
+  const layout = "inline-flex flex-col items-center gap-1";
   // 有成果或快速狀態的日子可以點進明細
   if (cell.state === "filled" || cell.state === "routine" || cell.state === "out") {
+    const all = [label, ...cell.extras.map((extra) => CELL_LABELS[extra])].join("、");
     return (
-      <Link href={`/manager/review?user=${userId}&date=${cell.date}`} className={`${className} hover:underline`}>
-        {label}
+      <Link href={`/manager/review?user=${userId}&date=${cell.date}`} aria-label={`${all}，開啟當天明細`} className={`${layout} hover:underline`}>
+        {content}
       </Link>
     );
   }
-  return <span className={className}>{label}</span>;
+  return <span className={layout}>{content}</span>;
 }
 
 /** 繳交狀態（AC-12.6）：預設本週，可切換前後週。 */
@@ -53,7 +67,8 @@ async function StatusGrid({ searchParams }: { searchParams: PageProps<"/manager/
   await requireRole(Role.manager);
   const today = todayInTaipei();
   const week = (await searchParams).week;
-  const anchor = typeof week === "string" && isValidDateString(week) ? week : today;
+  // 未來的週沒有資料可看：網址指定未來的日期時，一律顯示本週
+  const anchor = typeof week === "string" && isValidDateString(week) && week <= today ? week : today;
   const grid = await getFillGrid(anchor, today);
   const thisWeek = startOfWeek(today);
   const summary = grid.todaySummary;
@@ -71,7 +86,7 @@ async function StatusGrid({ searchParams }: { searchParams: PageProps<"/manager/
             回本週
           </Link>
         )}
-        {(
+        {grid.from < thisWeek && (
           <Link href={`/manager/status?week=${addDays(grid.from, 7)}`} className={secondaryButtonClass}>
             下一週 →
           </Link>
@@ -150,7 +165,9 @@ async function StatusGrid({ searchParams }: { searchParams: PageProps<"/manager/
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-sm text-zinc-500">依姓名排序，只列啟用中的同仁。點「已填」「例行」「外出」可開啟當天明細。</p>
+      <p className="mt-2 text-sm text-zinc-500">
+        依姓名排序，只列啟用中的同仁。同一天有多項時會一併列出，例如「已填 2」加「外出」。點「已填」「例行」「外出」可開啟當天明細。
+      </p>
     </>
   );
 }

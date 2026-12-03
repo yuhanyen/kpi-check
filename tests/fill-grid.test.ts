@@ -70,6 +70,22 @@ describe("AC-12.6 繳交狀態格狀表", () => {
     expect(grid.rows.find((r) => r.name === "王小美")!.cells.map((c) => c.entryCount)).toEqual([1, 0, 1, 0, 2, 0, 0]);
   });
 
+  it("同一天有多項時一併列出：成果＋快速狀態、請假日仍有成果", async () => {
+    const mei = (await getFillGrid("2026-12-10", "2026-12-11")).rows.find((r) => r.name === "王小美")!;
+    const hua = (await getFillGrid("2026-12-10", "2026-12-11")).rows.find((r) => r.name === "林小華")!;
+    // 只有一項的日子沒有額外項目
+    expect(mei.cells.map((c) => c.extras)).toEqual([[], [], [], [], [], [], []]);
+    expect(hua.cells[3]).toMatchObject({ state: "leave", extras: [] });
+
+    // 王小美週四已選「例行事務」，再補一筆成果；林小華週五請假但仍填了一筆
+    await insertEntry(mei.userId, "2026-12-10", "補寫的成果");
+    await insertEntry(hua.userId, "2026-12-11", "請假日處理的急件");
+    const grid = await getFillGrid("2026-12-10", "2026-12-11");
+    const cell = (name: string, index: number) => grid.rows.find((r) => r.name === name)!.cells[index];
+    expect(cell("王小美", 3)).toMatchObject({ state: "filled", entryCount: 1, extras: ["routine"] });
+    expect(cell("林小華", 4)).toMatchObject({ state: "filled", entryCount: 1, extras: ["leave"] });
+  });
+
   it("今日摘要：應填、已填、尚未填名單、請假人數", async () => {
     const grid = await getFillGrid("2026-12-11", "2026-12-11");
     expect(grid.todaySummary).toMatchObject({ required: 2, filled: 1, onLeave: 1 });
