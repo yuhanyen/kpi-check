@@ -32,14 +32,21 @@ type Props = {
   keep?: { view: string; ids: number[] };
   /** 總覽頁目前的篩選條件（網址參數），從明細返回時帶回來 */
   backQuery?: string;
+  /** 總覽頁：放在「同一人同一天」的區塊裡，姓名、日期與明細連結由區塊標題顯示，卡片本身不加外框 */
+  grouped?: boolean;
 };
+
+/** 某同仁某日的明細頁網址；backQuery 為總覽頁當時的篩選條件。 */
+export function reviewDayHref(userId: number, workDate: string, backQuery = ""): string {
+  return `/manager/review?user=${userId}&date=${workDate}${backQuery ? `&back=${encodeURIComponent(backQuery)}` : ""}`;
+}
 
 /**
  * 主管畫面的一筆成果：AI 初評、分數、👍、⭐、留言（總覽頁與明細頁共用）。
  * 總覽頁只把最常用的「同意、👍、⭐」放在外面，改分數、留言、重新初評收進「更多」；
  * 沒有 AI 建議可以同意時，分數按鈕直接顯示。
  */
-export function ReviewCard({ entry, detail = false, keep, backQuery = "" }: Props) {
+export function ReviewCard({ entry, detail = false, keep, backQuery = "", grouped = false }: Props) {
   const quant = formatQuant(entry.quantValue, entry.quantUnit);
   const ai = entry.ai;
   const aiDone = ai?.status === "done";
@@ -54,7 +61,12 @@ export function ReviewCard({ entry, detail = false, keep, backQuery = "" }: Prop
       )}
     </>
   );
-  const detailHref = `/manager/review?user=${entry.userId}&date=${entry.workDate}${backQuery ? `&back=${encodeURIComponent(backQuery)}` : ""}`;
+  const detailHref = reviewDayHref(entry.userId, entry.workDate, backQuery);
+  const keptChip = keep && entry.responded && (
+    <span className={`${chip} bg-green-50 font-normal text-green-800 dark:bg-green-950 dark:text-green-200`} data-testid="kept-chip">
+      ✓ 已回應
+    </span>
+  );
 
   const scoreForm = (
     <ActionForm action={setScoreAction} className="flex flex-wrap items-center gap-2">
@@ -124,27 +136,30 @@ export function ReviewCard({ entry, detail = false, keep, backQuery = "" }: Prop
   );
 
   return (
-    <article data-entry-id={entry.id} className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-      <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="font-medium">
-          {entry.userName}
-          {entry.userDisabled && <span className={`${chip} ml-2 bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200`}>已停用</span>}
-          <span className="ml-2 text-sm font-normal text-zinc-500">{formatDateLabel(entry.workDate)}</span>
-          {keep && entry.responded && (
-            <span className={`${chip} ml-2 bg-green-50 font-normal text-green-800 dark:bg-green-950 dark:text-green-200`} data-testid="kept-chip">
-              ✓ 已回應
-            </span>
-          )}
-        </p>
-        <p className="text-sm text-zinc-500">
-          送出 {formatTaipeiDateTime(entry.createdAt)}
-          {!detail && (
-            <Link href={detailHref} className={`${linkClass} ml-3`}>
-              明細
-            </Link>
-          )}
-        </p>
-      </header>
+    <article data-entry-id={entry.id} className={grouped ? "p-4" : "rounded-lg border border-zinc-200 p-4 dark:border-zinc-800"}>
+      {grouped ? (
+        <header className="flex flex-wrap items-baseline gap-2 text-sm text-zinc-500">
+          <p>送出 {formatTaipeiDateTime(entry.createdAt)}</p>
+          {keptChip}
+        </header>
+      ) : (
+        <header className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="flex flex-wrap items-baseline gap-2 font-medium">
+            {entry.userName}
+            {entry.userDisabled && <span className={`${chip} bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200`}>已停用</span>}
+            <span className="text-sm font-normal text-zinc-500">{formatDateLabel(entry.workDate)}</span>
+            {keptChip}
+          </p>
+          <p className="text-sm text-zinc-500">
+            送出 {formatTaipeiDateTime(entry.createdAt)}
+            {!detail && (
+              <Link href={detailHref} className={`${linkClass} ml-3`}>
+                明細
+              </Link>
+            )}
+          </p>
+        </header>
+      )}
 
       <p className="mt-2 break-words whitespace-pre-wrap">{entry.content}</p>
       <div className="mt-2 flex flex-wrap gap-2">

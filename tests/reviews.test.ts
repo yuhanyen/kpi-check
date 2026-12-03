@@ -4,7 +4,7 @@ import { UserStatus } from "@/lib/enums";
 import type { EntryDoc, ReactionDoc, ScoreHistoryDoc } from "@/lib/models";
 import { Role } from "@/lib/auth/roles";
 import { staffEntriesOn } from "@/lib/entries";
-import { listOverview, parseOverviewFilter, getReviewDay } from "@/lib/overview";
+import { groupByDay, listOverview, parseOverviewFilter, getReviewDay } from "@/lib/overview";
 import {
   addComment,
   countUnreadNotifications,
@@ -138,6 +138,21 @@ describe("AC-7.1 總覽頁", () => {
     expect((await listOverview(managerId, filter({ user: String(staffId) }), true, [early, 99999])).entries.map((e) => e.id)).toEqual([entryId]);
     // 只對「未回應」清單有作用
     expect((await listOverview(managerId, filter({ status: "responded" }), true, [never])).entries.map((e) => e.id)).toEqual([early]);
+  });
+
+  it("顯示分組：同一人同一天的成果在同一個區塊，區塊依最早送出的那一筆排序", async () => {
+    const otherStaff = await makeUser("hua@example.com", [Role.staff], "林小華");
+    // 林小華 12/04 的兩筆中間，夾著別的日期的一筆
+    const first = await insertEntry(otherStaff, "2026-12-04", "同一天第一筆", { createdAt: taipei("2026-12-04T09:00") });
+    const otherDay = await insertEntry(otherStaff, "2026-12-03", "補填前一天", { createdAt: taipei("2026-12-04T09:30") });
+    const second = await insertEntry(otherStaff, "2026-12-04", "同一天第二筆", { createdAt: taipei("2026-12-04T10:00") });
+
+    const groups = groupByDay((await listOverview(managerId, filter(), true)).entries);
+    expect(groups.map((g) => [g.userName, g.workDate, g.entries.map((e) => e.id)])).toEqual([
+      ["林小華", "2026-12-04", [first, second]],
+      ["林小華", "2026-12-03", [otherDay]],
+      [groups[2].userName, "2026-12-07", [entryId]],
+    ]);
   });
 
   it("暫留名單不會把主管自己的成果帶進他的未回應清單", async () => {

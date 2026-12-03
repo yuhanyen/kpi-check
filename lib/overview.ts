@@ -226,6 +226,23 @@ async function toReviewEntries(entries: EntryDoc[], managerId: number, aiEnabled
   });
 }
 
+export type ReviewGroup = { key: string; userId: number; userName: string; userDisabled: boolean; workDate: string; entries: ReviewEntry[] };
+
+/**
+ * 總覽頁的顯示分組：同一位同仁、同一天的成果放在同一個區塊，區塊內每一筆仍各自回應。
+ * 區塊依「其中最早送出的那一筆」排序（傳入的 entries 已依送出時間排序），區塊內維持送出順序。
+ */
+export function groupByDay(entries: readonly ReviewEntry[]): ReviewGroup[] {
+  const groups = new Map<string, ReviewGroup>();
+  for (const entry of entries) {
+    const key = `${entry.userId}_${entry.workDate}`;
+    const group = groups.get(key);
+    if (group) group.entries.push(entry);
+    else groups.set(key, { key, userId: entry.userId, userName: entry.userName, userDisabled: entry.userDisabled, workDate: entry.workDate, entries: [entry] });
+  }
+  return [...groups.values()];
+}
+
 export async function listOverview(managerId: number, filter: OverviewFilter, aiEnabled: boolean, keepIds: readonly number[] = []) {
   const result = await queryEntries(managerId, filter, keepIds);
   return { total: result.total, page: result.page, pageCount: result.pageCount, entries: await toReviewEntries(result.entries, managerId, aiEnabled) };
