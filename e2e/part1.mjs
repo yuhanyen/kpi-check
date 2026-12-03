@@ -1,7 +1,7 @@
 // 第 1 部分（T1-2～T1-4）端對端驗證。前提：開發資料庫只有 T1-1 建立的 admin@example.com。
 import {
-  Client, actionState, check, formWith, hiddenFields, latestLoginToken, loginAs, mailsTo, redirectTarget,
-  requestLink, summary, text, userIdByName, waitForServer,
+  Client, E2E_PASSWORD, actionState, check, formWith, hiddenFields, latestLoginToken, loginAs, mailsTo, passwordLogin,
+  redirectTarget, requestLink, setPasswordWith, summary, text, userIdByName, waitForServer,
 } from "./lib.mjs";
 
 /** 越權呼叫被擋下：導向無權限頁（303），或 Next.js 判定此頁沒有這個動作（409） */
@@ -11,12 +11,12 @@ const anon = new Client("anon");
 await waitForServer();
 
 // ───────── T1-2 登入 ─────────
-console.log("\n=== T1-2 Email 一次性連結登入 ===");
+console.log("\n=== T1-2 Email 與密碼登入；第一次使用以連結設定密碼 ===");
 
 const before = (await mailsTo("admin@example.com")).length;
 const reqAdmin = await requestLink(anon, "admin@example.com");
-check("AC-1.1 已註冊 Email：顯示提示訊息", text(reqAdmin.html).includes("若此 Email 已註冊"));
-check("AC-1.1 已註冊 Email：寄出登入信", (await mailsTo("admin@example.com")).length === before + 1);
+check("AC-1.2 已註冊 Email：顯示提示訊息", text(reqAdmin.html).includes("若此 Email 已註冊"));
+check("AC-1.2 已註冊 Email：寄出設定密碼信", (await mailsTo("admin@example.com")).length === before + 1);
 
 const reqNobody = await requestLink(anon, "nobody@example.com");
 check("AC-1.2 不存在的 Email：顯示相同訊息", text(reqNobody.html).includes("若此 Email 已註冊"));
@@ -25,12 +25,18 @@ check("AC-1.2 不存在的 Email：沒有寄信", (await mailsTo("nobody@example
 const adminToken = await latestLoginToken("admin@example.com");
 const verify1 = await anon.get(`/auth/verify?token=${adminToken}`);
 const verify2 = await anon.get(`/auth/verify?token=${adminToken}`);
-check("確認頁開啟兩次都還是「請按下按鈕」（開啟不消耗連結）",
-  text(verify1.html).includes("請按下按鈕完成登入") && text(verify2.html).includes("請按下按鈕完成登入"));
+check("設定密碼頁開啟兩次都還能設定（開啟不消耗連結）",
+  text(verify1.html).includes("請設定您的登入密碼") && text(verify2.html).includes("請設定您的登入密碼"));
 
 const admin = new Client("admin");
-const loginRes = await admin.post(`/auth/verify?token=${adminToken}`, hiddenFields(verify1.html));
-check("AC-1.1 按下登入：導向首頁並取得登入 cookie",
+const tooShort = await setPasswordWith(admin, adminToken, "short");
+check("AC-1.7 密碼太短：顯示原因，連結仍可使用",
+  actionState(tooShort.html).includes("密碼至少要 8 個字元") && !admin.cookies.has("kpi_session"));
+const mismatch = await setPasswordWith(admin, adminToken, E2E_PASSWORD, "different-password");
+check("兩次輸入不一致：顯示原因", actionState(mismatch.html).includes("兩次輸入的密碼不一致"));
+
+const loginRes = await setPasswordWith(admin, adminToken);
+check("AC-1.2 設定密碼：導向首頁並取得登入 cookie",
   loginRes.status === 303 && loginRes.location === "/" && admin.cookies.has("kpi_session"),
   `status=${loginRes.status} location=${loginRes.location}`);
 
@@ -39,12 +45,13 @@ const days = (expires - Date.now()) / 86400000;
 check("AC-1.6 登入 cookie 有效 7 天", days > 6.99 && days <= 7.01, `剩餘 ${days.toFixed(3)} 天`);
 check("AC-1.6 cookie 為 HttpOnly", /HttpOnly/i.test(admin.lastSetCookie));
 
-const reuse = await new Client("x").post(`/auth/verify?token=${adminToken}`, hiddenFields(verify1.html));
-check("AC-1.1 同一個連結第二次使用：失敗並回到確認頁", reuse.status === 303 && reuse.location?.startsWith("/auth/verify"),
+const reuse = await new Client("x").post(`/auth/verify?token=${adminToken}`,
+  [...hiddenFields(verify1.html), ["password", "another-password"], ["confirm", "another-password"]]);
+check("AC-1.2 同一個連結第二次使用：失敗並回到設定密碼頁", reuse.status === 303 && reuse.location?.startsWith("/auth/verify"),
   `status=${reuse.status} location=${reuse.location}`);
 const used = await anon.get(`/auth/verify?token=${adminToken}`);
 check("AC-1.3 用過的連結顯示「連結已失效」與重新寄送按鈕",
-  text(used.html).includes("連結已失效") && text(used.html).includes("重新寄送登入連結"));
+  text(used.html).includes("連結已失效") && text(used.html).includes("重新寄送設定密碼連結"));
 
 const beforeResend = (await mailsTo("admin@example.com")).length;
 const resend = await anon.post(`/auth/verify?token=${adminToken}`, hiddenFields(used.html));
@@ -52,11 +59,24 @@ check("AC-1.3 按重新寄送：顯示訊息並寄出新連結",
   text(resend.html).includes("若此 Email 已註冊") && (await mailsTo("admin@example.com")).length === beforeResend + 1);
 const newToken = await latestLoginToken("admin@example.com");
 check("AC-1.3 新連結可以使用", newToken !== adminToken &&
-  text((await anon.get(`/auth/verify?token=${newToken}`)).html).includes("請按下按鈕完成登入"));
+  text((await anon.get(`/auth/verify?token=${newToken}`)).html).includes("請設定您的登入密碼"));
 
 const garbage = await anon.get("/auth/verify?token=abc123");
 check("亂打的連結顯示「連結已失效」並引導回登入頁",
   text(garbage.html).includes("連結已失效") && garbage.html.includes('href="/login"'));
+
+const mailsBeforeLogin = (await mailsTo("admin@example.com")).length;
+const pwClient = new Client("pw");
+const wrong = await passwordLogin(pwClient, "admin@example.com", "wrong-password");
+check("AC-1.1 密碼錯誤：顯示錯誤，沒有登入",
+  actionState(wrong.html).includes("Email 或密碼不正確") && !pwClient.cookies.has("kpi_session"));
+const unknown = await passwordLogin(pwClient, "nobody@example.com", E2E_PASSWORD);
+check("AC-1.1 不存在的 Email：顯示相同的錯誤", actionState(unknown.html).includes("Email 或密碼不正確"));
+const pwLogin = await passwordLogin(pwClient, "admin@example.com");
+check("AC-1.1 Email 與密碼正確：直接登入，不寄信",
+  pwLogin.status === 303 && pwLogin.location === "/" && pwClient.cookies.has("kpi_session") &&
+  (await mailsTo("admin@example.com")).length === mailsBeforeLogin,
+  `status=${pwLogin.status} location=${pwLogin.location}`);
 
 check("AC-1.6 再次開啟系統不需重新登入（/ → /admin）", redirectTarget(await admin.get("/")) === "/admin");
 
@@ -74,8 +94,8 @@ check("AC-2.1 新增後導回人員名單", created.status === 303 && created.lo
 const list = text((await admin.get("/admin/users")).html);
 check("AC-2.1 新人員立即出現在名單（Email 存為小寫）", list.includes("王小美") && list.includes("mei@example.com"));
 const welcome = await mailsTo("mei@example.com");
-check("AC-2.2 勾選後寄出歡迎信（含網址與登入說明）",
-  welcome.length === 1 && welcome[0].includes("歡迎使用") && welcome[0].includes("/login") && welcome[0].includes("不需要密碼"));
+check("AC-2.2 勾選後寄出歡迎信（含網址與設定密碼說明）",
+  welcome.length === 1 && welcome[0].includes("歡迎使用") && welcome[0].includes("/login/password") && welcome[0].includes("設定密碼"));
 
 await admin.post("/admin/users/new", [...createFields, ["name", "陳主管"], ["email", "chen@example.com"], ["roles", "manager"]]);
 check("未勾選歡迎信：不寄信", (await mailsTo("chen@example.com")).length === 0);
@@ -157,7 +177,8 @@ check("AC-2.4 停用成功", disable.status === 303 && text((await admin.get(`/a
 check("AC-2.4 停用後，已登入的裝置立即失效", redirectTarget(await mei2.get("/staff")) === "/login");
 const mailsBefore = (await mailsTo("mei@example.com")).length;
 await requestLink(anon, "mei@example.com");
-check("AC-2.4 停用後申請登入：不寄信", (await mailsTo("mei@example.com")).length === mailsBefore);
+check("AC-2.4 停用後申請設定密碼連結：不寄信", (await mailsTo("mei@example.com")).length === mailsBefore);
+check("AC-2.4 停用後用密碼也不能登入", (await passwordLogin(new Client("off"), "mei@example.com")).status !== 303);
 check("AC-2.4 名單仍保留此人員（顯示停用）", /王小美.*停用/.test(text((await admin.get("/admin/users")).html)));
 
 const meiEdit2 = await admin.get(`/admin/users/${meiId}`);

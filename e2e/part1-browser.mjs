@@ -2,7 +2,7 @@
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { launch } from "./browser.mjs";
-import { BASE, Client, check, summary } from "./lib.mjs";
+import { BASE, Client, E2E_PASSWORD, check, summary } from "./lib.mjs";
 
 // 截圖放在系統暫存資料夾，不進專案
 const here = tmpdir();
@@ -18,19 +18,34 @@ const b = await launch();
 try {
   console.log("\n=== 登入頁 ===");
   await b.goto(`${BASE}/login`);
+  await b.fill("#email", "admin@example.com");
+  await b.fill("#password", "wrong-password");
+  await b.clickText("button", "登入");
+  check("AC-1.1 密碼錯誤：密碼欄位下方顯示錯誤", await b.waitFor(`document.querySelector('#login-error')?.textContent.includes('Email 或密碼不正確')`));
+  check("錯誤後已填的 Email 仍保留", await b.evaluate(`document.querySelector('#email').value === 'admin@example.com'`));
+
+  console.log("\n=== 第一次使用或忘記密碼 ===");
+  await b.clickText("a", "第一次使用或忘記密碼？");
+  check("登入頁可前往設定密碼頁", await b.waitFor(`location.pathname === '/login/password'`));
   await b.fill("#email", "abc");
-  await b.clickText("button", "寄送登入連結");
+  await b.clickText("button", "寄送設定密碼連結");
   check("Email 格式錯誤：欄位下方顯示錯誤", await b.waitFor(`document.querySelector('#email-error')?.textContent === 'Email 格式不正確'`));
   check("Email 欄位標示為錯誤（aria-invalid）", await b.evaluate(`document.querySelector('#email').getAttribute('aria-invalid') === 'true'`));
 
   await b.fill("#email", "admin@example.com");
-  await b.clickText("button", "寄送登入連結");
-  check("AC-1.1/1.2 送出後顯示提示訊息", await b.waitFor(`document.querySelector('[role=status]')?.textContent.includes('若此 Email 已註冊')`));
+  await b.clickText("button", "寄送設定密碼連結");
+  check("AC-1.2 送出後顯示提示訊息", await b.waitFor(`document.querySelector('[role=status]')?.textContent.includes('若此 Email 已註冊')`));
 
   const token = await latestLoginToken("admin@example.com");
   await b.goto(`${BASE}/auth/verify?token=${token}`);
-  await b.clickText("button", "登入");
-  check("按下登入後進入系統管理頁", await b.waitFor(`location.pathname === '/admin'`));
+  await b.fill("#password", E2E_PASSWORD);
+  await b.fill("#confirm", "different-password");
+  await b.clickText("button", "設定密碼並登入");
+  check("兩次輸入不一致：欄位下方顯示錯誤", await b.waitFor(`document.querySelector('#password-error')?.textContent === '兩次輸入的密碼不一致'`));
+  await b.fill("#password", E2E_PASSWORD);
+  await b.fill("#confirm", E2E_PASSWORD);
+  await b.clickText("button", "設定密碼並登入");
+  check("AC-1.2 設定密碼後進入系統管理頁", await b.waitFor(`location.pathname === '/admin'`));
   check("導覽列顯示姓名與登出按鈕", await b.waitFor(`document.querySelector('nav')?.textContent.includes('系統管理員') && document.querySelector('nav')?.textContent.includes('登出')`));
 
   console.log("\n=== 新增人員：欄位錯誤顯示在欄位旁（AC-2.3） ===");

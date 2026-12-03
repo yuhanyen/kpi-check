@@ -15,6 +15,7 @@ export const C = {
   users: "users",
   userEmails: "userEmails",
   sessions: "sessions",
+  passwords: "passwords",
   authTokens: "authTokens",
   calendar: "calendarExceptions",
   leaves: "leaves",

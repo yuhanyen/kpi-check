@@ -2,16 +2,18 @@
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { launch } from "./browser.mjs";
-import { BASE, check, Client, latestLoginToken, mailsTo, requestLink, summary } from "./lib.mjs";
+import { BASE, E2E_PASSWORD, check, loginAs, mailsTo, summary } from "./lib.mjs";
 
 const shots = tmpdir();
 
 async function login(b, email) {
-  await requestLink(new Client("x"), email);
-  const token = await latestLoginToken(email);
-  await b.goto(`${BASE}/auth/verify?token=${token}`);
+  // 先確定這位人員已設定密碼（還沒設定的會走收信設定），再從登入頁以密碼登入
+  await loginAs(email);
+  await b.goto(`${BASE}/login`);
+  await b.fill("#email", email);
+  await b.fill("#password", E2E_PASSWORD);
   await b.clickText("button", "登入");
-  await b.waitFor(`location.pathname !== '/auth/verify'`);
+  await b.waitFor(`location.pathname !== '/login'`);
 }
 async function logout(b) {
   await b.clickText("button", "登出");

@@ -34,7 +34,7 @@ async function main() {
   }
 
   console.log(`已建立系統管理員：${input.name}（${input.email}），編號 ${result.userId}`);
-  console.log("請到登入頁輸入此 Email 取得登入連結。");
+  console.log("請到登入頁按「第一次使用或忘記密碼？」，輸入此 Email 收信設定密碼，之後以 Email 與密碼登入。");
 }
 
 main()

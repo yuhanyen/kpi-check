@@ -15,7 +15,7 @@
 | 資料庫 | Prisma ORM；開發用 SQLite，正式環境 PostgreSQL（2026-12-02 改為 Firestore，見第 3 節） | Django ORM；同左 |
 | 排程 | 獨立 worker 程序，每分鐘檢查一次 | Django 管理指令＋APScheduler |
 | 寄信 | Nodemailer；信件範本為 HTML 字串＋內嵌樣式 | Django 內建寄信 |
-| 登入 | 自行實作一次性連結與 session | 內建 auth，另加一次性連結 |
+| 登入 | 自行實作密碼（scrypt 雜湊）、設定密碼的一次性連結與 session | 內建 auth，另加一次性連結 |
 | 測試 | Vitest | pytest |
 | 優點 | 與你既有專案的技術相同（tsc、eslint、vitest），維護時不必切換語言；前後端同一套型別 | 內建管理後台、資料遷移、管理指令，排程與寄信最省事 |
 | 缺點 | 需另外起 worker 程序；登入要自己做 | 畫面互動較陽春；與你既有專案的技術不同 |
@@ -203,7 +203,8 @@ kpi-check/
 - **權限**：受保護的頁面與每個 Server Action 開頭都呼叫 `requireRole()`（`lib/auth/guard.ts`）；未登入導向 `/login`，角色不符導向 `/forbidden`。不使用實驗性的 `forbidden()`。
 - **頁面結構**：受保護頁面的內容（含標題）放在 `<Suspense>` 內的元件中，由該元件呼叫 `requireRole()`；外層只放「讀取中…」。這樣導覽即時，且沒有權限的人看不到任何管理介面。
 - **現在時間**：`getCurrentUser()` 在讀時間前 `await io()`；其他在畫面中用到 `now()` 的地方也要先 `await io()` 或 `connection()`，否則 Next.js 會在預先產生頁面時報錯。
-- **登入連結**：信中連結開啟「確認登入」頁（不消耗），按「登入」才消耗 token，避免企業郵件安全掃描預先點擊讓連結失效。之後的信件動作連結（AC-6.4）也採同樣做法。
+- **密碼登入**：平常以 Email 與密碼登入，不寄信。密碼以 Node 內建的 scrypt 加鹽雜湊，存在 `passwords/{userId}`（不放在人員資料裡）；同一帳號連續錯誤 5 次鎖定 15 分鐘；各種失敗原因顯示同一句錯誤（`lib/auth/password.ts`）。
+- **設定密碼連結**：第一次使用或忘記密碼時寄出。信中連結開啟「設定密碼」頁（不消耗），送出新密碼才消耗 token，避免企業郵件安全掃描預先點擊讓連結失效；設定完成即登入，並讓該帳號原有的登入狀態失效。之後的信件動作連結（AC-6.4）也採同樣做法。
 - **登入狀態**：cookie `kpi_session`（HttpOnly、SameSite=Lax、正式環境 Secure、7 天）；資料庫只存 HMAC 雜湊值。停用人員時刪除其所有登入狀態。
 - **表單**：Client Component 以 `useActionState` 呼叫 Server Action，欄位錯誤顯示在欄位下方並設定 `aria-invalid`。
 

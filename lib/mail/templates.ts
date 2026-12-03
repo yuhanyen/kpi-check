@@ -40,18 +40,18 @@ ${body}
 </html>`;
 }
 
-/** 登入信（AC-1.1） */
+/** 設定密碼信：第一次使用或忘記密碼（AC-1.2） */
 export function loginLinkMail(params: { to: string; name: string; url: string }): MailMessage {
-  const subject = `【${SYSTEM_NAME}】登入連結`;
+  const subject = `【${SYSTEM_NAME}】設定密碼`;
   return {
     to: params.to,
     subject,
     html: layout(
       subject,
       `<p>${escapeHtml(params.name)} 您好：</p>
-<p>請按下方按鈕登入系統。</p>
-<p>${button(params.url, "登入系統")}</p>
-<p style="font-size:14px;color:#52525b;">此連結 15 分鐘內有效，只能使用一次。若不是您本人要求登入，請忽略此信。</p>`,
+<p>請按下方按鈕設定您的登入密碼。設定完成後，之後直接用 Email 與密碼登入即可，不會再收到這封信。</p>
+<p>${button(params.url, "設定密碼")}</p>
+<p style="font-size:14px;color:#52525b;">此連結 15 分鐘內有效，只能使用一次。若不是您本人要求，請忽略此信，您的密碼不會改變。</p>`,
     ),
   };
 }
@@ -277,6 +277,7 @@ export function highlightMail(params: { to: string; name: string; weekLabel: str
 export function welcomeMail(params: { to: string; name: string }): MailMessage {
   const subject = `【${SYSTEM_NAME}】歡迎使用`;
   const loginUrl = appUrl("/login");
+  const setupUrl = appUrl("/login/password");
   return {
     to: params.to,
     subject,
@@ -284,8 +285,8 @@ export function welcomeMail(params: { to: string; name: string }): MailMessage {
       subject,
       `<p>${escapeHtml(params.name)} 您好：</p>
 <p>您的帳號已建立。系統網址：<a href="${escapeHtml(loginUrl)}">${escapeHtml(loginUrl)}</a></p>
-<p><strong>如何登入</strong>：開啟系統網址，輸入您的 Email（${escapeHtml(params.to)}），系統會寄一封登入連結給您，點信中的按鈕即可登入，不需要密碼。</p>
-<p>${button(loginUrl, "前往系統")}</p>`,
+<p><strong>第一次使用請先設定密碼</strong>：按下方按鈕，輸入您的 Email（${escapeHtml(params.to)}），系統會寄一封設定密碼的連結給您。設定完成後，之後直接用 Email 與密碼登入即可。</p>
+<p>${button(setupUrl, "設定密碼")}</p>`,
     ),
   };
 }

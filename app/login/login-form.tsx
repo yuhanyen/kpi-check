@@ -1,13 +1,14 @@
 "use client";
 
 import { useActionState } from "react";
-import { requestLoginLinkAction, type LoginFormState } from "@/app/auth/actions";
+import { loginAction, type LoginFormState } from "@/app/auth/actions";
 import { fieldErrorClass, inputClass, primaryButtonClass } from "@/components/ui";
 
 const initialState: LoginFormState = {};
 
 export function LoginForm() {
-  const [state, formAction, pending] = useActionState(requestLoginLinkAction, initialState);
+  const [state, formAction, pending] = useActionState(loginAction, initialState);
+  const describedBy = state.error ? "login-error" : undefined;
 
   return (
     <form action={formAction} className="mt-8 space-y-4" noValidate>
@@ -19,27 +20,37 @@ export function LoginForm() {
           id="email"
           name="email"
           type="email"
-          autoComplete="email"
+          autoComplete="username"
           required
           defaultValue={state.email}
           aria-invalid={state.error ? true : undefined}
-          aria-describedby={state.error ? "email-error" : undefined}
+          aria-describedby={describedBy}
+          className={inputClass}
+        />
+      </div>
+      <div>
+        <label htmlFor="password" className="block font-medium">
+          密碼
+        </label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          required
+          aria-invalid={state.error ? true : undefined}
+          aria-describedby={describedBy}
           className={inputClass}
         />
         {state.error && (
-          <p id="email-error" className={fieldErrorClass}>
+          <p id="login-error" role="alert" className={fieldErrorClass}>
             {state.error}
           </p>
         )}
       </div>
       <button type="submit" disabled={pending} className={`${primaryButtonClass} w-full`}>
-        {pending ? "寄送中…" : "寄送登入連結"}
+        {pending ? "登入中…" : "登入"}
       </button>
-      {state.message && (
-        <p role="status" className="rounded-md bg-green-50 p-3 text-green-800 dark:bg-green-950 dark:text-green-200">
-          {state.message}
-        </p>
-      )}
     </form>
   );
 }

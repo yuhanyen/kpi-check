@@ -33,6 +33,16 @@ export type UserDoc = {
 /** viewAsUserId：管理員正在以這位人員的身份檢視（唯讀，AC-2.7）；沒有時為 null 或不存在 */
 export type SessionDoc = { userId: number; expiresAt: Date; createdAt: Date; viewAsUserId?: number | null };
 
+/** passwords/{userId}：登入密碼（只存 scrypt 雜湊）與連續錯誤次數；尚未設定密碼的人員沒有這份文件 */
+export type PasswordDoc = {
+  userId: number;
+  hash: string;
+  failedCount: number;
+  /** 連續錯誤太多次時鎖定到這個時間 */
+  lockedUntil: Date | null;
+  updatedAt: Date;
+};
+
 /** authTokens/{tokenHash}：信件連結的限定用途憑證 */
 export type AuthTokenDoc = {
   userId: number;

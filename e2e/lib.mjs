@@ -162,19 +162,39 @@ export async function latestLoginToken(email) {
   return latest?.match(/\/auth\/verify\?token=([A-Za-z0-9_-]+)/)?.[1] ?? null;
 }
 
+/** 申請設定密碼的連結（第一次使用或忘記密碼） */
 export async function requestLink(client, email) {
-  const page = await client.get("/login");
-  return client.post("/login", [...hiddenFields(page.html), ["email", email]]);
+  const page = await client.get("/login/password");
+  return client.post("/login/password", [...hiddenFields(page.html), ["email", email]]);
 }
 
-/** 以 Email 登入，回傳已登入的 Client */
+/** 端對端測試中所有人員共用的密碼 */
+export const E2E_PASSWORD = "e2e-password-123";
+
+/** 在登入頁送出 Email 與密碼 */
+export async function passwordLogin(client, email, password = E2E_PASSWORD) {
+  const page = await client.get("/login");
+  return client.post("/login", [...hiddenFields(page.html), ["email", email], ["password", password]]);
+}
+
+/** 用信中連結設定密碼（成功時同時登入） */
+export async function setPasswordWith(client, token, password = E2E_PASSWORD, confirm = password) {
+  const verify = await client.get(`/auth/verify?token=${token}`);
+  return client.post(`/auth/verify?token=${token}`, [...hiddenFields(verify.html), ["password", password], ["confirm", confirm]]);
+}
+
+/**
+ * 以 Email 登入，回傳已登入的 Client。
+ * 先試密碼登入；還沒設定過密碼的人員改走「收信設定密碼」，設定完成即登入。
+ */
 export async function loginAs(email) {
   const client = new Client(email);
-  await requestLink(client, email);
-  const token = await latestLoginToken(email);
-  const verify = await client.get(`/auth/verify?token=${token}`);
-  const res = await client.post(`/auth/verify?token=${token}`, hiddenFields(verify.html));
-  return { client, token, res };
+  let res = await passwordLogin(client, email);
+  if (res.status !== 303) {
+    await requestLink(client, email);
+    res = await setPasswordWith(client, await latestLoginToken(email));
+  }
+  return { client, res };
 }
 
 /** 人員名單中某姓名的編號 */

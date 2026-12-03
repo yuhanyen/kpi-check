@@ -17,6 +17,7 @@ import { parseArgs } from "node:util";
 import { C, closeDb, col, db, rows } from "@/lib/db";
 import { DayStatusType, UserStatus } from "@/lib/enums";
 import type { DayDoc, EntryDoc, HighlightDigestDoc, NotificationDoc } from "@/lib/models";
+import { setPassword } from "@/lib/auth/password";
 import { Role } from "@/lib/auth/roles";
 import { mockProvider } from "@/lib/ai/mock";
 import { setAiProviderForTest } from "@/lib/ai/provider";
@@ -29,6 +30,9 @@ import { getLatestRubric } from "@/lib/rubric";
 import { listItems } from "@/lib/settings";
 import { cleanUserInput, createUser, findUserByEmail, setUserStatus } from "@/lib/users";
 import { addDays, dayOfWeek, now, resetClock, setClock, startOfWeek, taipeiDateTime, toTaipeiDateString, todayInTaipei } from "@/lib/time";
+
+/** 本機模擬資料的登入密碼（只用在模擬器） */
+const DEV_PASSWORD = "password123";
 
 // ───── 固定種子的亂數 ─────
 
@@ -212,6 +216,10 @@ async function main() {
   }
   const id = (key: string) => ids.get(key)!;
   const adminId = id("admin");
+  // 本機模擬資料給所有人同一組密碼，方便切換身份測試；正式資料庫不設定密碼（模擬人員無法登入）
+  if (!production) {
+    for (const userId of ids.values()) await setPassword(userId, DEV_PASSWORD);
+  }
   console.log(`已建立 ${PEOPLE.length} 位人員。`);
 
   // ── 行事曆：三週前的週五放假 ──
@@ -423,7 +431,7 @@ async function main() {
   console.log(`  成果 ${entries.length} 筆：已評分 ${scoredCount}、尚未回應 ${entries.filter((e) => !e.responded).length}、⭐ ${entries.filter((e) => e.starred).length}`);
   console.log(`  請假 ${leaves.length} 筆、通知 ${notifications.length} 則`);
   console.log("");
-  console.log(production ? "模擬人員（@example.com 收不到信，無法登入）：" : "登入帳號（在登入頁輸入 Email，到 /dev/mailbox 開啟登入連結）：");
+  console.log(production ? "模擬人員（@example.com 收不到信，無法登入）：" : `登入帳號（密碼都是 ${DEV_PASSWORD}）：`);
   for (const person of PEOPLE) {
     const roles = person.roles.map((r) => ({ staff: "一般同仁", manager: "主管", admin: "系統管理員" })[r]).join("＋");
     console.log(`  ${person.email.padEnd(22)} ${person.name}　${person.unit} ${person.title}（${roles}${person.disabled ? "，已停用" : ""}）`);

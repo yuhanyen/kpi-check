@@ -1,13 +1,15 @@
 /**
- * Email 一次性連結登入（FR-1）。
+ * 設定密碼的一次性連結（FR-1）：第一次使用或忘記密碼時，以 Email 收取連結來設定密碼。
+ * 平常以 Email 與密碼登入（lib/auth/password.ts），不寄信。
  * 這裡只處理 token 與寄信；cookie 與 session 在 lib/auth/session.ts。
  *
- * 設計：信中連結只開「確認登入」頁，按下按鈕才消耗 token。
+ * 設計：信中連結只開「設定密碼」頁，送出新密碼才消耗 token。
  * 原因：企業郵件安全掃描會自動開啟信中連結，若開啟即消耗，本人點擊時連結已失效。
  */
-import { C, col, data, db } from "@/lib/db";
+import { C, col, data, db, deleteWhere } from "@/lib/db";
 import { TokenPurpose, UserStatus } from "@/lib/enums";
 import type { AuthTokenDoc } from "@/lib/models";
+import { setPassword, validatePassword } from "@/lib/auth/password";
 import { generateToken, hashToken } from "@/lib/auth/token";
 import { sendLoggedMail } from "@/lib/mail/send";
 import { appUrl, loginLinkMail } from "@/lib/mail/templates";
@@ -17,7 +19,7 @@ import { now } from "@/lib/time";
 export const LOGIN_TOKEN_MINUTES = 15;
 
 /** 不論 Email 是否存在都顯示這句，避免洩漏名單（AC-1.2） */
-export const LOGIN_LINK_SENT_MESSAGE = "若此 Email 已註冊，將收到登入連結，請到信箱查看。";
+export const LOGIN_LINK_SENT_MESSAGE = "若此 Email 已註冊，將收到設定密碼的連結，請到信箱查看。";
 
 async function issueAndSend(user: { id: number; name: string; email: string }): Promise<void> {
   const token = generateToken();
@@ -36,7 +38,7 @@ async function issueAndSend(user: { id: number; name: string; email: string }): 
 
 export type RequestLinkResult = { ok: true } | { ok: false; error: string };
 
-/** 申請登入連結（AC-1.1、AC-1.2）。只有啟用中的人員會收到信。 */
+/** 申請設定密碼的連結（AC-1.2）。只有啟用中的人員會收到信。 */
 export async function requestLoginLink(rawEmail: string): Promise<RequestLinkResult> {
   const email = normalizeEmail(rawEmail);
   if (!email) return { ok: false, error: "請輸入 Email" };
@@ -61,7 +63,7 @@ async function findLoginToken(token: string): Promise<{ record: AuthTokenDoc; us
   return user ? { record, user } : null;
 }
 
-/** 檢查登入連結狀態，不消耗 token（確認登入頁用）。 */
+/** 檢查連結狀態，不消耗 token（設定密碼頁用）。 */
 export async function inspectLoginToken(token: string): Promise<LoginTokenStatus> {
   const found = await findLoginToken(token);
   if (!found || found.user.status !== UserStatus.active) return "invalid";
@@ -70,8 +72,27 @@ export async function inspectLoginToken(token: string): Promise<LoginTokenStatus
   return "valid";
 }
 
+export type SetPasswordResult =
+  | { ok: true; userId: number }
+  /** error 是密碼不合規定的說明；沒有 error 表示連結已失效 */
+  | { ok: false; error?: string };
+
 /**
- * 消耗登入 token（AC-1.1：只能使用一次）。
+ * 用連結設定新密碼（AC-1.2、AC-1.7）。密碼不合規定時不消耗連結，可以重填。
+ * 成功後刪除這位人員原有的所有登入狀態（忘記密碼通常代表密碼可能外流），由呼叫端建立新的登入狀態。
+ */
+export async function setPasswordWithToken(token: string, password: string): Promise<SetPasswordResult> {
+  const error = validatePassword(password);
+  if (error) return { ok: false, error };
+  const userId = await consumeLoginToken(token);
+  if (!userId) return { ok: false };
+  await setPassword(userId, password);
+  await deleteWhere(col(C.sessions).where("userId", "==", userId));
+  return { ok: true, userId };
+}
+
+/**
+ * 消耗連結的 token（AC-1.2：只能使用一次）。
  * 在交易中確認「尚未使用且未過期」再標記，併發點擊時只有一次會成功。
  * 成功回傳 userId，失敗回傳 null。
  */
