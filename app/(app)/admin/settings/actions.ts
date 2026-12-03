@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { requireRole } from "@/lib/auth/guard";
+import { requireWriteRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import { cleanRubricInput, saveRubric, type RubricErrors, type RubricLevel } from "@/lib/rubric";
 import {
@@ -23,7 +23,7 @@ export type SettingsFormState = {
 
 /** 寄信時間與分數顯示（AC-13.2） */
 export async function updateSettingsAction(_prev: SettingsFormState, formData: FormData): Promise<SettingsFormState> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
 
   const input = cleanSettingsInput(Object.fromEntries(formData));
   const result = await updateSettings(actor.id, input);
@@ -41,7 +41,7 @@ export type RubricFormState = {
 
 /** 評分標準：每次儲存為新版本（AC-13.3） */
 export async function saveRubricAction(_prev: RubricFormState, formData: FormData): Promise<RubricFormState> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
 
   const levels = cleanRubricInput(Object.fromEntries(formData));
   const result = await saveRubric(actor.id, levels);
@@ -60,7 +60,7 @@ export type ListFormState = { error?: string; label?: string; added?: string };
 
 /** 新增單位或空泛用語（AC-13.4） */
 export async function addListItemAction(kind: ListKind, _prev: ListFormState, formData: FormData): Promise<ListFormState> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
   if (!isListKind(kind)) return { error: "清單類型不正確" };
 
   const raw = formData.get("label");
@@ -73,7 +73,7 @@ export async function addListItemAction(kind: ListKind, _prev: ListFormState, fo
 
 /** 刪除單位或空泛用語（軟刪除，AC-13.4） */
 export async function removeListItemAction(kind: ListKind, formData: FormData): Promise<void> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
   if (!isListKind(kind)) return;
 
   const id = Number(formData.get("id"));

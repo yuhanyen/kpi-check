@@ -8,7 +8,7 @@
 import { refresh } from "next/cache";
 import { after } from "next/server";
 import type { ActionState } from "@/components/action-form";
-import { requireRole } from "@/lib/auth/guard";
+import { requireWriteRole } from "@/lib/auth/guard";
 import { checkFillToken } from "@/lib/auth/link-tokens";
 import { Role } from "@/lib/auth/roles";
 import { processEvaluation } from "@/lib/ai/queue";
@@ -36,7 +36,7 @@ const LINK_EXPIRED = "填報連結已失效，請重新登入後填寫";
 /** 確認是誰在填報；免登入連結只能用在連結指定的日期。 */
 async function resolveFiller(token: string, date: string | null): Promise<Filler> {
   if (!token) {
-    const user = await requireRole(Role.staff);
+    const user = await requireWriteRole(Role.staff);
     return { ok: true, userId: user.id };
   }
   const check = await checkFillToken(token);

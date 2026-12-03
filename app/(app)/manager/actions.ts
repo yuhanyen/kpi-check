@@ -7,7 +7,7 @@
 import { refresh } from "next/cache";
 import { after } from "next/server";
 import type { ActionState } from "@/components/action-form";
-import { requireRole } from "@/lib/auth/guard";
+import { requireWriteRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import { processEvaluation, requestReevaluation } from "@/lib/ai/queue";
 import { acceptAiSuggestion, addComment, setScore, toggleLike, toggleStar, type ReviewResult } from "@/lib/reviews";
@@ -18,7 +18,7 @@ function readEntryId(formData: FormData): number | null {
 }
 
 async function run(formData: FormData, fn: (managerId: number, entryId: number) => Promise<ReviewResult>): Promise<ActionState> {
-  const manager = await requireRole(Role.manager);
+  const manager = await requireWriteRole(Role.manager);
   const entryId = readEntryId(formData);
   if (!entryId) return { error: "找不到這筆成果" };
   const result = await fn(manager.id, entryId);
@@ -57,7 +57,7 @@ export async function commentAction(_prev: CommentState, formData: FormData): Pr
 
 /** 重新初評（AC-11.4） */
 export async function reevaluateAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
-  await requireRole(Role.manager);
+  await requireWriteRole(Role.manager);
   const entryId = readEntryId(formData);
   if (!entryId) return { error: "找不到這筆成果" };
   const result = await requestReevaluation(entryId);

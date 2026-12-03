@@ -1,7 +1,7 @@
 "use server";
 
 import { refresh } from "next/cache";
-import { requireRole } from "@/lib/auth/guard";
+import { requireWriteRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import {
   adminCreateLeave,
@@ -23,7 +23,7 @@ export async function adminCreateLeaveAction(
   _prev: LeaveFormState,
   formData: FormData,
 ): Promise<LeaveFormState> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
 
   const input = readLeaveForm(formData);
   const result = await adminCreateLeave(actor.id, userId, input);
@@ -38,7 +38,7 @@ export async function adminUpdateLeaveAction(
   _prev: LeaveFormState,
   formData: FormData,
 ): Promise<LeaveFormState> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
 
   const input = readLeaveForm(formData);
   const result = await adminUpdateLeave(actor.id, leaveId, input);
@@ -49,7 +49,7 @@ export async function adminUpdateLeaveAction(
 
 /** 管理員刪除請假 */
 export async function adminDeleteLeaveAction(_prev: LeaveDeleteState, formData: FormData): Promise<LeaveDeleteState> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
 
   const leaveId = Number(formData.get("leaveId"));
   if (!Number.isInteger(leaveId) || leaveId <= 0) return { error: "找不到這筆請假" };

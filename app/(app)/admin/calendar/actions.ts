@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { requireRole } from "@/lib/auth/guard";
+import { requireWriteRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import {
   clearCalendarDay,
@@ -18,7 +18,7 @@ export type CalendarFormState = {
 
 /** 設定放假或補班（AC-3.1、AC-3.2）。成功後回到該日所在月份，並標示剛設定的日期。 */
 export async function setCalendarDayAction(_prev: CalendarFormState, formData: FormData): Promise<CalendarFormState> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
 
   const input = cleanCalendarInput({
     date: formData.get("date"),
@@ -32,7 +32,7 @@ export async function setCalendarDayAction(_prev: CalendarFormState, formData: F
 
 /** 取消某日的設定，恢復預設。 */
 export async function clearCalendarDayAction(formData: FormData): Promise<void> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
 
   const date = formData.get("date");
   const value = typeof date === "string" ? date : "";

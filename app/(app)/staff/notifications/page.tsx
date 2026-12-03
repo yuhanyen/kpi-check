@@ -14,7 +14,8 @@ export const metadata: Metadata = {
 async function Notifications() {
   const user = await requireRole(Role.staff);
   const notifications = await listNotifications(user.id);
-  await markNotificationsRead(user.id);
+  // 管理員切換身份檢視時不把通知標為已讀（AC-2.7）
+  if (!user.viewAs) await markNotificationsRead(user.id);
 
   return (
     <>

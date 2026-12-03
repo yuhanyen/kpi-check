@@ -25,3 +25,13 @@ export async function requireAnyRole(roles: Role[]): Promise<CurrentUser> {
   if (!roles.some((role) => user.roles.includes(role))) redirect("/forbidden");
   return user;
 }
+
+/**
+ * 會修改資料的 Server Action 專用（AC-2.7）：管理員正在「切換身份檢視」時一律拒絕，導向說明頁。
+ * 新增任何會寫入資料的動作都要用這個，不要用上面的 requireRole。
+ */
+export async function requireWriteRole(role: Role): Promise<CurrentUser> {
+  const user = await requireRole(role);
+  if (user.viewAs) redirect("/view-only");
+  return user;
+}

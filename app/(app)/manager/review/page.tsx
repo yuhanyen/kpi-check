@@ -25,7 +25,8 @@ async function ReviewDay({ searchParams }: { searchParams: PageProps<"/manager/r
   if (!Number.isInteger(userId) || userId <= 0 || !isValidDateString(date)) notFound();
 
   const { aiEnabled } = await getSettings();
-  await markDayRead(manager.id, userId, date);
+  // 管理員切換身份檢視時不留下「主管已讀」（AC-2.7）
+  if (!manager.viewAs) await markDayRead(manager.id, userId, date);
   const day = await getReviewDay(manager.id, userId, date, aiEnabled);
   if (!day) notFound();
 

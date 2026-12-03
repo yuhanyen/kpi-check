@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { UserStatus } from "@/lib/enums";
-import { requireRole } from "@/lib/auth/guard";
+import { requireWriteRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
 import { sendLoggedMail } from "@/lib/mail/send";
 import { welcomeMail } from "@/lib/mail/templates";
@@ -35,7 +35,7 @@ function readUserForm(formData: FormData): UserInput {
 
 /** 新增人員（AC-2.1～2.3） */
 export async function createUserAction(_prev: UserFormState, formData: FormData): Promise<UserFormState> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
 
   const input = readUserForm(formData);
   const result = await createUser(input, actor.id);
@@ -58,7 +58,7 @@ export async function updateUserAction(
   _prev: UserFormState,
   formData: FormData,
 ): Promise<UserFormState> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
 
   const input = readUserForm(formData);
   const result = await updateUser(userId, input, actor.id);
@@ -71,7 +71,7 @@ export type StatusFormState = { error?: string };
 
 /** 停用或重新啟用（AC-2.4～2.6） */
 export async function setUserStatusAction(userId: number, status: string): Promise<StatusFormState> {
-  const actor = await requireRole(Role.admin);
+  const actor = await requireWriteRole(Role.admin);
 
   if (status !== UserStatus.active && status !== UserStatus.disabled) {
     return { error: "狀態不正確" };

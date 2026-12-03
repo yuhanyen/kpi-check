@@ -30,7 +30,8 @@ export type UserDoc = {
 };
 
 /** sessions/{tokenHash}：登入狀態 */
-export type SessionDoc = { userId: number; expiresAt: Date; createdAt: Date };
+/** viewAsUserId：管理員正在以這位人員的身份檢視（唯讀，AC-2.7）；沒有時為 null 或不存在 */
+export type SessionDoc = { userId: number; expiresAt: Date; createdAt: Date; viewAsUserId?: number | null };
 
 /** authTokens/{tokenHash}：信件連結的限定用途憑證 */
 export type AuthTokenDoc = {

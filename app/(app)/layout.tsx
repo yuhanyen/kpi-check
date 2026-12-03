@@ -2,7 +2,8 @@ import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { logoutAction } from "@/app/auth/actions";
 import { secondaryButtonClass } from "@/components/ui";
-import { Role } from "@/lib/auth/roles";
+import { stopViewAsAction } from "@/app/(app)/admin/users/view-as-actions";
+import { Role, ROLE_LABELS, ROLES } from "@/lib/auth/roles";
 import { getCurrentUser } from "@/lib/auth/session";
 import { countUnreadNotifications } from "@/lib/reviews";
 
@@ -50,9 +51,34 @@ async function UserNav() {
   );
 }
 
+/** 管理員切換身份檢視時，每一頁最上方的提示列（AC-2.7）。 */
+async function ViewAsBanner() {
+  const user = await getCurrentUser();
+  if (!user?.viewAs) return null;
+  const roles = ROLES.filter((role) => user.roles.includes(role)).map((role) => ROLE_LABELS[role]).join("、");
+
+  return (
+    <div role="status" className="border-b border-amber-300 bg-amber-100 text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100" data-testid="view-as-banner">
+      <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
+        <p>
+          <strong>檢視模式</strong>：{user.viewAs.adminName}，您正在以「{user.name}」（{roles}）的身份檢視，只能看、不能修改資料。
+        </p>
+        <form action={stopViewAsAction}>
+          <button type="submit" className={`${secondaryButtonClass} bg-white px-3 text-sm dark:bg-zinc-900`}>
+            結束檢視
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <>
+      <Suspense fallback={null}>
+        <ViewAsBanner />
+      </Suspense>
       <header className="border-b border-zinc-200 dark:border-zinc-800">
         <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-2">
           <Link href="/" className="py-2 font-semibold">

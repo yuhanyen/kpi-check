@@ -13,13 +13,17 @@ import { setUserStatusAction, updateUserAction } from "../actions";
 import { adminCreateLeaveAction, adminDeleteLeaveAction, adminUpdateLeaveAction } from "../leave-actions";
 import { StatusForm } from "../status-form";
 import { UserForm } from "../user-form";
+import { startViewAsAction } from "../view-as-actions";
+import { ViewAsForm } from "../view-as-form";
 
 export const metadata: Metadata = {
   title: "編輯人員｜每日工作成果填報系統",
 };
 
 async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["params"] }) {
-  await requireRole(Role.admin);
+  const current = await requireRole(Role.admin);
+  // 切換身份檢視中（正在看另一位管理員的畫面）時，「自己」是實際登入的管理員
+  const admin = { id: current.viewAs?.adminId ?? current.id };
 
   const { id } = await params;
   const userId = Number(id);
@@ -49,6 +53,16 @@ async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["pa
           roles: ROLES.filter((role) => user.roles.includes(role)),
         }}
       />
+
+      {isActive && user.id !== admin.id && (
+        <div className="mt-10 max-w-xl border-t border-zinc-200 pt-6 dark:border-zinc-800">
+          <h2 className="text-lg font-semibold">切換身份檢視</h2>
+          <p className="mt-1 mb-4 text-sm text-zinc-600 dark:text-zinc-400">
+            以這位人員的身份看系統畫面，確認對方看到的內容。檢視期間只能看、不能修改資料，也不會把通知或成果標為已讀；每次切換都會留下稽核紀錄。
+          </p>
+          <ViewAsForm action={startViewAsAction.bind(null, user.id)} />
+        </div>
+      )}
 
       {user.roles.includes(Role.staff) && <LeaveSection userId={user.id} />}
 
