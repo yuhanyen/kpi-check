@@ -6,13 +6,17 @@ import { UserStatus } from "@/lib/enums";
 import { requireRole } from "@/lib/auth/guard";
 import { ROLE_LABELS, ROLES, Role } from "@/lib/auth/roles";
 import { listUsers } from "@/lib/users";
+import { startViewAsAction } from "./view-as-actions";
+import { ViewAsForm } from "./view-as-form";
 
 export const metadata: Metadata = {
   title: "人員管理｜每日工作成果填報系統",
 };
 
 async function UserTable() {
-  await requireRole(Role.admin);
+  const current = await requireRole(Role.admin);
+  // 切換身份檢視中（正在看另一位管理員的畫面）時，「自己」是實際登入的管理員
+  const selfId = current.viewAs?.adminId ?? current.id;
 
   // 啟用中的在前，再依姓名排序
   const users = (await listUsers()).sort(
@@ -27,7 +31,9 @@ async function UserTable() {
           新增人員
         </Link>
       </div>
-      <p className="mt-2 text-sm text-zinc-500">共 {users.length} 人</p>
+      <p className="mt-2 text-sm text-zinc-500">
+        共 {users.length} 人。按「檢視」可以用該人員的身份看系統畫面（只能看、不能修改）。
+      </p>
 
       <div className="mt-4 overflow-x-auto rounded-lg border border-zinc-200 dark:border-zinc-800">
         <table className="w-full min-w-[640px] text-left">
@@ -54,7 +60,12 @@ async function UserTable() {
                   <td className="px-4 py-3">{[user.unit, user.title].filter(Boolean).join("／") || "—"}</td>
                   <td className="px-4 py-3">{roles.map((role) => ROLE_LABELS[role]).join("、")}</td>
                   <td className="px-4 py-3">{active ? "啟用" : "停用"}</td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-right whitespace-nowrap">
+                    {active && user.id !== selfId && (
+                      <span className="mr-4">
+                        <ViewAsForm compact label={`以${user.name}的身份檢視`} action={startViewAsAction.bind(null, user.id)} />
+                      </span>
+                    )}
                     <Link href={`/admin/users/${user.id}`} className={linkClass}>
                       編輯
                     </Link>
