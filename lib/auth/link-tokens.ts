@@ -6,6 +6,7 @@
  */
 import { C, col, data } from "@/lib/db";
 import { Role, TokenPurpose, UserStatus } from "@/lib/enums";
+import { effectiveRoles } from "@/lib/auth/roles";
 import type { AuthTokenDoc, EntryDoc } from "@/lib/models";
 import { generateToken, hashToken } from "@/lib/auth/token";
 import { ensureReaction, type ReviewResult } from "@/lib/reviews";
@@ -74,7 +75,8 @@ export async function checkActionToken(token: string): Promise<ActionTokenCheck>
   const found = await findToken(token, TokenPurpose.action);
   if (!found) return { status: "invalid" };
   const { record, user } = found;
-  if (user.status !== UserStatus.active || !user.roles.includes(Role.manager)) return { status: "invalid" };
+  // 經營者自動具備主管權限，信中的 👍／⭐ 連結一樣可以用
+  if (user.status !== UserStatus.active || !effectiveRoles(user.roles).includes(Role.manager)) return { status: "invalid" };
   const target = JSON.parse(record.target ?? "{}") as { entryId?: number; action?: string };
   if (!target.entryId || (target.action !== "like" && target.action !== "star")) return { status: "invalid" };
   if (record.expiresAt <= now()) return { status: "expired" };

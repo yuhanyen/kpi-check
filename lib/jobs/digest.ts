@@ -7,6 +7,7 @@
  */
 import { C, col, rows } from "@/lib/db";
 import { Role, UserStatus } from "@/lib/enums";
+import { effectiveRoles } from "@/lib/auth/roles";
 import type { EntryDoc } from "@/lib/models";
 import { issueActionToken } from "@/lib/auth/link-tokens";
 import { isWorkday, previousWorkdays } from "@/lib/calendar";
@@ -49,7 +50,10 @@ export async function runDigestJob(date: string, scheduledAt: Date): Promise<str
   if (!prevDate) return "找不到上一個工作日，未寄送";
 
   const { aiEnabled } = await getSettings();
-  const managers = (await listUsers()).filter((user) => user.status === UserStatus.active && user.roles.includes(Role.manager));
+  // 收件者：主管，以及經營者（最高權限，自動具備主管權限，不必另外勾選主管）
+  const managers = (await listUsers()).filter(
+    (user) => user.status === UserStatus.active && effectiveRoles(user.roles).includes(Role.manager),
+  );
   const [missing, names, unresponded, prevEntries] = await Promise.all([
     missingReport(prevDate),
     userNames(),

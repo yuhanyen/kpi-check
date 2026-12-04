@@ -16,7 +16,8 @@
     "ai:samples": "tsx scripts/ai-samples.ts",
     "emulators": "node scripts/emulators.mjs",
     "db:reset": "node scripts/reset-emulator.mjs",
-    "seed": "tsx scripts/seed.ts"
+    "seed": "tsx scripts/seed.ts",
+    "seed:topup": "tsx scripts/seed-topup.ts"
   },
   "dependencies": {
     "dotenv": "^18.0.10",
