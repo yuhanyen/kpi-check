@@ -8,12 +8,13 @@
  */
 import { C, col, data, db, deleteWhere } from "@/lib/db";
 import { TokenPurpose, UserStatus } from "@/lib/enums";
+import { writeAudit } from "@/lib/audit";
 import type { AuthTokenDoc } from "@/lib/models";
 import { setPassword, validatePassword } from "@/lib/auth/password";
 import { generateToken, hashToken } from "@/lib/auth/token";
 import { sendLoggedMail } from "@/lib/mail/send";
 import { appUrl, loginLinkMail } from "@/lib/mail/templates";
-import { findUserByEmail, getUser, isValidEmail, normalizeEmail, type UserDoc } from "@/lib/users";
+import { findUserByEmail, getUser, isValidEmail, normalizeEmail, userLabel, type UserDoc } from "@/lib/users";
 import { now } from "@/lib/time";
 
 export const LOGIN_TOKEN_MINUTES = 15;
@@ -89,6 +90,24 @@ export async function setPasswordWithToken(token: string, password: string): Pro
   await setPassword(userId, password);
   await deleteWhere(col(C.sessions).where("userId", "==", userId));
   return { ok: true, userId };
+}
+
+/**
+ * 系統管理員直接替人員設定（或重設）密碼（AC-2.10）。
+ * - 對象包含經營者（使用者決定，Q-33）；每次設定都有稽核紀錄可查。
+ * - 成功後解除鎖定，並登出這位人員在所有裝置的登入狀態（替自己設定時保留，免得當場被登出）。
+ * - 稽核紀錄只記「設定了密碼」，不記密碼內容。
+ */
+export async function adminSetPassword(actorId: number, userId: number, password: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const error = validatePassword(password);
+  if (error) return { ok: false, error };
+  const user = await getUser(userId);
+  if (!user) return { ok: false, error: "找不到這位人員" };
+
+  await setPassword(userId, password);
+  if (actorId !== userId) await deleteWhere(col(C.sessions).where("userId", "==", userId));
+  await writeAudit(null, { actorId, entity: "user", entityId: userId, targetLabel: userLabel(user), action: "set_password" });
+  return { ok: true };
 }
 
 /**

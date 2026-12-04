@@ -7,11 +7,13 @@ import { UserStatus } from "@/lib/enums";
 import { requireRole } from "@/lib/auth/guard";
 import { ROLES, Role } from "@/lib/auth/roles";
 import { getUser, listOwners } from "@/lib/users";
+import { hasPassword } from "@/lib/auth/password";
 import { listItems } from "@/lib/settings";
 import { departmentOptions, listDepartments } from "@/lib/departments";
 import { formatLeaveRange, listLeaves } from "@/lib/leaves";
 import { formatTaipeiDateTime } from "@/lib/time";
-import { setUserStatusAction, updateUserAction } from "../actions";
+import { setUserPasswordAction, setUserStatusAction, updateUserAction } from "../actions";
+import { PasswordForm } from "../password-form";
 import { adminCreateLeaveAction, adminDeleteLeaveAction, adminUpdateLeaveAction } from "../leave-actions";
 import { StatusForm } from "../status-form";
 import { UserForm } from "../user-form";
@@ -38,7 +40,7 @@ async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["pa
   const nextStatus = isActive ? UserStatus.disabled : UserStatus.active;
 
   // 經營者（AC-2.9）：只有經營者能改自己的資料、能移轉給別人；還沒有經營者時，管理員可以指定第一位
-  const [departments, titles, owners] = await Promise.all([listDepartments(), listItems("title"), listOwners()]);
+  const [departments, titles, owners, passwordSet] = await Promise.all([listDepartments(), listItems("title"), listOwners(), hasPassword(user.id)]);
   const isOwner = user.roles.includes(Role.owner);
   const actorIsOwner = owners.some((owner) => owner.id === admin.id);
   const ownerNames = owners.map((owner) => owner.name).join("、");
@@ -82,6 +84,15 @@ async function EditUser({ params }: { params: PageProps<"/admin/users/[id]">["pa
           roles: ROLES.filter((role) => user.roles.includes(role)),
         }}
       />
+
+      <div className="mt-10 max-w-xl border-t border-zinc-200 pt-6 dark:border-zinc-800">
+        <h2 className="text-lg font-semibold">設定密碼</h2>
+        <p className="mt-1 mb-4 text-sm text-zinc-600 dark:text-zinc-400" data-testid="password-status">
+          {passwordSet ? "這位人員已經有密碼。" : "這位人員還沒有密碼，目前無法登入。"}
+          在這裡直接設定新密碼後，請自行把密碼告訴本人；原本的密碼會失效，這位人員在其他裝置的登入也會全部登出。每次設定都會留下稽核紀錄（不含密碼內容）。
+        </p>
+        <PasswordForm action={setUserPasswordAction.bind(null, user.id)} />
+      </div>
 
       {isActive && user.id !== admin.id && (
         <div className="mt-10 max-w-xl border-t border-zinc-200 pt-6 dark:border-zinc-800">

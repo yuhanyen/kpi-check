@@ -8,7 +8,7 @@ import { ROLE_LABELS, isRole } from "@/lib/auth/roles";
 import { now } from "@/lib/time";
 
 export type AuditEntity = "user" | "leave" | "calendar" | "setting" | "unit" | "vague_term" | "rubric" | "department" | "title";
-export type AuditAction = "create" | "update" | "delete" | "disable" | "enable" | "view_as";
+export type AuditAction = "create" | "update" | "delete" | "disable" | "enable" | "view_as" | "set_password";
 export type AuditValues = Record<string, unknown>;
 
 /**
@@ -96,6 +96,7 @@ export const ACTION_LABELS: Record<string, string> = {
   disable: "停用",
   enable: "重新啟用",
   view_as: "切換身份檢視",
+  set_password: "設定密碼",
 };
 
 const FIELD_LABELS: Record<string, string> = {

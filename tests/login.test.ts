@@ -3,13 +3,14 @@ import { C, col } from "@/lib/db";
 import { listDevMails } from "@/lib/mail/send";
 import { Role } from "@/lib/auth/roles";
 import {
+  adminSetPassword,
   consumeLoginToken,
   inspectLoginToken,
   requestLoginLink,
   resendFromToken,
   setPasswordWithToken,
 } from "@/lib/auth/login";
-import { LOGIN_FAILED_MESSAGE, loginWithPassword, setPassword } from "@/lib/auth/password";
+import { hasPassword, LOGIN_FAILED_MESSAGE, loginWithPassword, setPassword } from "@/lib/auth/password";
 import type { PasswordDoc } from "@/lib/models";
 import { hashToken } from "@/lib/auth/token";
 import { cleanUserInput, createUser, setUserStatus } from "@/lib/users";
@@ -219,5 +220,67 @@ describe("設定密碼連結只能使用一次、15 分鐘內有效（AC-1.2、A
     await setUserStatus(id, "disabled", null);
     expect(await inspectLoginToken(token)).toBe("invalid");
     expect(await consumeLoginToken(token)).toBeNull();
+  });
+});
+
+describe("系統管理員替人員設定密碼（AC-2.10）", () => {
+  async function createAdmin() {
+    const result = await createUser(cleanUserInput({ name: "管理員", email: "admin@example.com", roles: [Role.admin] }), null);
+    if (!result.ok) throw new Error("建立失敗");
+    return result.userId;
+  }
+
+  it("設定後本人可以直接用這組密碼登入，並留下不含密碼的稽核紀錄", async () => {
+    const adminId = await createAdmin();
+    const id = await createStaff();
+    expect(await hasPassword(id)).toBe(false);
+    const audits = await count(C.auditLogs);
+
+    expect(await adminSetPassword(adminId, id, "init-pass-1")).toEqual({ ok: true });
+    expect(await hasPassword(id)).toBe(true);
+    expect(await loginWithPassword("ming@example.com", "init-pass-1")).toEqual({ ok: true, userId: id });
+
+    const logs = (await col(C.auditLogs).get()).docs.map((doc) => doc.data());
+    expect(logs).toHaveLength(audits + 1);
+    const log = logs.find((item) => item.action === "set_password");
+    expect(log).toMatchObject({ actorId: adminId, entity: "user", entityId: String(id) });
+    expect(JSON.stringify(logs)).not.toContain("init-pass-1");
+  });
+
+  it("重設密碼：舊密碼失效、解除鎖定，本人在其他裝置的登入全部登出", async () => {
+    const adminId = await createAdmin();
+    const id = await createStaff();
+    await setPassword(id, "old-password-1");
+    for (let i = 0; i < 5; i++) await loginWithPassword("ming@example.com", "wrong-password");
+    await col(C.sessions).doc("x").create({ userId: id, expiresAt: new Date("2030-01-01T00:00:00Z"), createdAt: new Date() });
+
+    expect(await adminSetPassword(adminId, id, "new-password-1")).toEqual({ ok: true });
+    expect(await count(C.sessions, { userId: id })).toBe(0);
+    expect((await loginWithPassword("ming@example.com", "old-password-1")).ok).toBe(false);
+    expect(await loginWithPassword("ming@example.com", "new-password-1")).toEqual({ ok: true, userId: id });
+  });
+
+  it("替自己設定時不會把自己登出", async () => {
+    const adminId = await createAdmin();
+    await col(C.sessions).doc("mine").create({ userId: adminId, expiresAt: new Date("2030-01-01T00:00:00Z"), createdAt: new Date() });
+    expect(await adminSetPassword(adminId, adminId, "my-new-pass-1")).toEqual({ ok: true });
+    expect(await count(C.sessions, { userId: adminId })).toBe(1);
+  });
+
+  it("密碼太短或找不到人員時拒絕，不寫入任何資料", async () => {
+    const adminId = await createAdmin();
+    const id = await createStaff();
+    expect(await adminSetPassword(adminId, id, "short")).toEqual({ ok: false, error: "密碼至少要 8 個字元" });
+    expect(await adminSetPassword(adminId, 9999, "long-enough-1")).toEqual({ ok: false, error: "找不到這位人員" });
+    expect(await hasPassword(id)).toBe(false);
+  });
+
+  it("管理員也可以替經營者設定密碼（Q-33）", async () => {
+    const adminId = await createAdmin();
+    const owner = await createUser(cleanUserInput({ name: "經營者", email: "owner@example.com", roles: [Role.owner] }), adminId);
+    if (!owner.ok) throw new Error("建立失敗");
+
+    expect(await adminSetPassword(adminId, owner.userId, "owner-pass-1")).toEqual({ ok: true });
+    expect(await loginWithPassword("owner@example.com", "owner-pass-1")).toEqual({ ok: true, userId: owner.userId });
   });
 });

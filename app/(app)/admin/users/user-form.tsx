@@ -153,6 +153,32 @@ export function UserForm({ mode, action, initial, departments = [], titles = [],
       </fieldset>
 
       {mode === "create" && (
+        <div>
+          <label htmlFor="user-password" className="block font-medium">
+            初始密碼<span className="ml-2 text-sm font-normal text-zinc-500">可不填</span>
+          </label>
+          <input
+            id="user-password"
+            name="password"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={state.passwordError ? true : undefined}
+            aria-describedby={state.passwordError ? "user-password-hint user-password-error" : "user-password-hint"}
+            className={inputClass}
+          />
+          <p id="user-password-hint" className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
+            至少 8 個字元。有填的話，這位人員可以直接用 Email 與這組密碼登入，請自行把密碼告訴本人（信件不會包含密碼）；不填的話，由本人在登入頁按「第一次使用或忘記密碼？」收信設定。
+          </p>
+          {state.passwordError && (
+            <p id="user-password-error" className={fieldErrorClass}>
+              {state.passwordError}
+            </p>
+          )}
+        </div>
+      )}
+
+      {mode === "create" && (
         <label className="inline-flex min-h-11 items-center gap-2">
           <input type="checkbox" name="sendWelcome" defaultChecked className="h-5 w-5" />
           寄送歡迎信（含系統網址與登入說明）

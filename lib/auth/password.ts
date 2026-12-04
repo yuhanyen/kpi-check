@@ -74,6 +74,11 @@ export async function setPassword(userId: number, password: string): Promise<voi
   await passwordRef(userId).set(record);
 }
 
+/** 這位人員是否已經有密碼（還沒設定過的人無法以密碼登入）。 */
+export async function hasPassword(userId: number): Promise<boolean> {
+  return (await passwordRef(userId).get()).exists;
+}
+
 // ───── 登入 ─────
 
 export type PasswordLoginResult = { ok: true; userId: number } | { ok: false; error: string };

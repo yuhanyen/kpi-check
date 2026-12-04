@@ -274,7 +274,7 @@ export function highlightMail(params: { to: string; name: string; weekLabel: str
 }
 
 /** 歡迎信（AC-2.2） */
-export function welcomeMail(params: { to: string; name: string }): MailMessage {
+export function welcomeMail(params: { to: string; name: string; passwordSet?: boolean }): MailMessage {
   const subject = `【${SYSTEM_NAME}】歡迎使用`;
   const loginUrl = appUrl("/login");
   const setupUrl = appUrl("/login/password");
@@ -285,8 +285,13 @@ export function welcomeMail(params: { to: string; name: string }): MailMessage {
       subject,
       `<p>${escapeHtml(params.name)} 您好：</p>
 <p>您的帳號已建立。系統網址：<a href="${escapeHtml(loginUrl)}">${escapeHtml(loginUrl)}</a></p>
-<p><strong>第一次使用請先設定密碼</strong>：按下方按鈕，輸入您的 Email（${escapeHtml(params.to)}），系統會寄一封設定密碼的連結給您。設定完成後，之後直接用 Email 與密碼登入即可。</p>
-<p>${button(setupUrl, "設定密碼")}</p>`,
+${
+        params.passwordSet
+          ? `<p><strong>管理員已經為您設定初始密碼</strong>，請向管理員取得，再用您的 Email（${escapeHtml(params.to)}）與密碼登入。想換成自己的密碼時，按下方按鈕並輸入您的 Email，系統會寄一封設定密碼的連結給您。</p>
+<p>${button(setupUrl, "重新設定密碼")}</p>`
+          : `<p><strong>第一次使用請先設定密碼</strong>：按下方按鈕，輸入您的 Email（${escapeHtml(params.to)}），系統會寄一封設定密碼的連結給您。設定完成後，之後直接用 Email 與密碼登入即可。</p>
+<p>${button(setupUrl, "設定密碼")}</p>`
+      }`,
     ),
   };
 }
