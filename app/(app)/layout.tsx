@@ -12,7 +12,7 @@ import { countUnreadNotifications } from "@/lib/reviews";
 
 type NavItem = { roles: Role[] | "all"; label: string; href: string };
 
-/** 依角色分組：同仁、主管、管理、共用。同時有多個角色的人會看到多組，中間以分隔線隔開。 */
+/** 依角色分組：同仁、主管、管理、共用。同時有多個角色的人會看到多組；畫面上每個連結之間都有分隔線。 */
 const NAV_GROUPS: { name: string; items: NavItem[] }[] = [
   {
     name: "同仁",
@@ -29,7 +29,7 @@ const NAV_GROUPS: { name: string; items: NavItem[] }[] = [
       { roles: [Role.manager], label: "今日待辦", href: "/manager/today" },
       { roles: [Role.manager], label: "填報總覽", href: "/manager" },
       { roles: [Role.manager], label: "繳交狀態", href: "/manager/status" },
-      { roles: [Role.manager, Role.admin], label: "指標", href: "/manager/metrics" },
+      { roles: [Role.manager, Role.admin], label: "指標儀表板", href: "/manager/metrics" },
       { roles: [Role.manager, Role.admin], label: "組織圖", href: "/manager/org" },
     ],
   },
