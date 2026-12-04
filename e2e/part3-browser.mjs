@@ -92,18 +92,18 @@ try {
   await b.setViewport(1280, 900);
   await login(b, "p3-boss@example.com");
   await b.goto(`${BASE}/manager`);
-  const target = await b.evaluate(`[...document.querySelectorAll('article[data-entry-id]')].find((x) => x.textContent.includes('辦理新進人員訓練'))?.getAttribute('data-entry-id')`);
+  const target = await b.evaluate(`[...document.querySelectorAll('tr[data-entry-id]')].find((x) => x.textContent.includes('辦理新進人員訓練'))?.getAttribute('data-entry-id')`);
   check("總覽頁的「未回應」清單出現乙同仁剛送出的成果", Boolean(target));
   await b.goto(`${BASE}/manager?status=all`);
-  await b.evaluate(`(() => { const art = document.querySelector('article[data-entry-id="${target}"]'); const btn = [...art.querySelectorAll('button')].find((x) => x.textContent.includes('按讚')); setTimeout(() => btn.click(), 0); })()`);
+  await b.evaluate(`(() => { const art = document.querySelector('tr[data-entry-id="${target}"]'); const btn = [...art.querySelectorAll('button')].find((x) => x.getAttribute('aria-label') === '按讚'); setTimeout(() => btn.click(), 0); })()`);
   check("按 👍 後按鈕立即顯示「已按讚」",
-    await b.waitFor(`document.querySelector('article[data-entry-id="${target}"] button[aria-pressed="true"]')?.textContent.includes('已按讚')`));
-  await b.evaluate(`(() => { const art = document.querySelector('article[data-entry-id="${target}"]'); const btn = art.querySelector('button[aria-label="評 3 分"]'); setTimeout(() => btn.click(), 0); })()`);
+    await b.waitFor(`document.querySelector('tr[data-entry-id="${target}"] button[aria-pressed="true"][aria-label^="已按讚"]') !== null`));
+  await b.evaluate(`(() => { const art = document.querySelector('tr[data-entry-id="${target}"]'); const btn = art.querySelector('button[aria-label="評 3 分"]'); setTimeout(() => btn.click(), 0); })()`);
   check("按分數按鈕後顯示目前分數",
-    await b.waitFor(`document.querySelector('article[data-entry-id="${target}"]')?.textContent.includes('目前 3 分')`));
+    await b.waitFor(`document.querySelector('tr[data-entry-id="${target}"]')?.textContent.includes('目前 3 分')`));
   await b.screenshot(path.join(shots, "shot-overview.png"));
   await b.goto(`${BASE}/manager`);
-  check("回應後該筆從「未回應」清單移除", await b.evaluate(`!document.querySelector('article[data-entry-id="${target}"]')`));
+  check("回應後該筆從「未回應」清單移除", await b.evaluate(`!document.querySelector('tr[data-entry-id="${target}"]')`));
 
   console.log("\n=== 錯誤畫面（T8-1） ===");
   await b.goto(`${BASE}/manager/review?user=999999&date=2026-01-01`);

@@ -260,7 +260,7 @@ export async function checkDb(...args) {
 
 /** 頁面上含某段文字的成果編號（data-entry-id） */
 export function entryIdByContent(html, content) {
-  const chunk = html.split('data-entry-id="').slice(1).find((c) => c.split(/<\/(?:li|article)>/)[0].includes(content));
+  const chunk = html.split('data-entry-id="').slice(1).find((c) => c.split(/<\/(?:li|article|tr)>/)[0].includes(content));
   return chunk ? Number(chunk.match(/^(\d+)/)[1]) : null;
 }
 
