@@ -26,7 +26,7 @@ export type MailTimeKey = "reminderTime" | "digestTime" | "feedbackTime" | "high
 
 export const MAIL_TIME_FIELDS: { key: MailTimeKey; label: string; hint: string }[] = [
   { key: "reminderTime", label: "催填信", hint: "每個工作日寄給當天尚未填報的同仁" },
-  { key: "digestTime", label: "主管總集合信", hint: "每個工作日寄給所有主管與經營者" },
+  { key: "digestTime", label: "主管總集合信", hint: "每個工作日寄給所有主管" },
   { key: "feedbackTime", label: "回饋彙整信", hint: "有新回應時寄給同仁" },
   { key: "highlightTime", label: "週亮點信", hint: "每週最後一個工作日寄給全體" },
 ];

@@ -8,7 +8,7 @@ import {
   linkClass,
   primaryButtonClass,
 } from "@/components/ui";
-import { Role, ROLE_LABELS, ROLES } from "@/lib/auth/roles";
+import { ROLE_LABELS, ROLES } from "@/lib/auth/roles";
 import type { UserFormState } from "./actions";
 import type { UserInput } from "@/lib/users";
 import type { DepartmentOption } from "@/lib/departments";
@@ -21,10 +21,6 @@ type Props = {
   departments?: DepartmentOption[];
   /** 職稱清單（系統管理員在組織架構頁維護）。有設定時「職稱」改用下拉選單 */
   titles?: string[];
-  /** 「經營者」不能在這裡勾選或取消時的原因（例如已有經營者而操作者不是經營者）；可以變更時不傳 */
-  ownerLock?: string;
-  /** 勾選「經營者」會發生什麼事的說明（例如會從誰移轉過來） */
-  ownerHint?: string;
 };
 
 const EMPTY: UserInput = { name: "", email: "", unit: "", title: "", roles: [] };
@@ -36,7 +32,7 @@ const TEXT_FIELDS: { name: "name" | "email" | "unit" | "title"; label: string; r
   { name: "title", label: "職稱" },
 ];
 
-export function UserForm({ mode, action, initial, departments = [], titles = [], ownerLock, ownerHint }: Props) {
+export function UserForm({ mode, action, initial, departments = [], titles = [] }: Props) {
   const [state, formAction, pending] = useActionState(action, { values: initial });
   const values = state.values ?? initial ?? EMPTY;
   const errors = state.errors ?? {};
@@ -122,29 +118,19 @@ export function UserForm({ mode, action, initial, departments = [], titles = [],
           <span className="ml-2 text-sm font-normal text-zinc-500">可複選</span>
         </legend>
         <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
-          {ROLES.map((role) => {
-            const locked = role === Role.owner && Boolean(ownerLock);
-            const checked = values.roles.includes(role);
-            return (
-              <label key={role} className={`inline-flex min-h-11 items-center gap-2 ${locked ? "text-zinc-500" : ""}`}>
-                <input
-                  type="checkbox"
-                  name={locked ? undefined : "roles"}
-                  value={role}
-                  defaultChecked={checked}
-                  disabled={locked}
-                  className="h-5 w-5"
-                />
-                {/* 停用的核取方塊不會送出，鎖定時用隱藏欄位保留原本的值 */}
-                {locked && checked && <input type="hidden" name="roles" value={role} />}
-                {ROLE_LABELS[role]}
-              </label>
-            );
-          })}
+          {ROLES.map((role) => (
+            <label key={role} className="inline-flex min-h-11 items-center gap-2">
+              <input
+                type="checkbox"
+                name="roles"
+                value={role}
+                defaultChecked={values.roles.includes(role)}
+                className="h-5 w-5"
+              />
+              {ROLE_LABELS[role]}
+            </label>
+          ))}
         </div>
-        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400" data-testid="owner-note">
-          經營者是最高權限，全系統只有一位，可使用主管與系統管理的所有功能。{ownerLock ?? ownerHint}
-        </p>
         {errors.roles && (
           <p id="user-roles-error" className={fieldErrorClass}>
             {errors.roles}

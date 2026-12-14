@@ -26,7 +26,6 @@ function PersonChip({ person, manager }: { person: OrgPerson; manager?: boolean 
     >
       <span className="block font-medium whitespace-nowrap">{person.name}</span>
       {person.title && <span className="block text-xs text-zinc-600 dark:text-zinc-400">{person.title}</span>}
-      {person.isOwner && <span className="block text-xs font-medium text-amber-700 dark:text-amber-400">經營者</span>}
       {person.isAdmin && <span className="block text-xs text-zinc-500">系統管理員</span>}
     </span>
   );

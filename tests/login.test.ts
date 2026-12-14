@@ -274,13 +274,4 @@ describe("系統管理員替人員設定密碼（AC-2.10）", () => {
     expect(await adminSetPassword(adminId, 9999, "long-enough-1")).toEqual({ ok: false, error: "找不到這位人員" });
     expect(await hasPassword(id)).toBe(false);
   });
-
-  it("管理員也可以替經營者設定密碼（Q-33）", async () => {
-    const adminId = await createAdmin();
-    const owner = await createUser(cleanUserInput({ name: "經營者", email: "owner@example.com", roles: [Role.owner] }), adminId);
-    if (!owner.ok) throw new Error("建立失敗");
-
-    expect(await adminSetPassword(adminId, owner.userId, "owner-pass-1")).toEqual({ ok: true });
-    expect(await loginWithPassword("owner@example.com", "owner-pass-1")).toEqual({ ok: true, userId: owner.userId });
-  });
 });

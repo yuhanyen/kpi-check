@@ -247,20 +247,6 @@ describe("T6-4 信件動作連結", () => {
 });
 
 describe("T6-5 主管總集合信", () => {
-  it("經營者不必勾選主管也會收到，信中的動作連結可以使用（Q-32）", async () => {
-    const ownerId = await makeUser("owner@example.com", [Role.owner], "許董事長");
-    at("2026-12-07T10:00");
-    const entryId = await insertEntry(meiId, "2026-12-07", "辦理說明會", { recommended: true });
-    at("2026-12-08T09:00");
-    expect((await runJob("digest")).summary).toBe("寄出 2 封");
-    expect((await mailsTo("owner@example.com")).length).toBe(1);
-    expect((await mailsTo("admin@example.com")).length).toBe(0);
-
-    const token = await issueActionToken(ownerId, entryId, "star");
-    expect((await checkActionToken(token)).status).toBe("valid");
-    expect(await confirmActionToken(token)).toMatchObject({ ok: true });
-  });
-
   it("AC-6.1、AC-6.2 三段內容；連續 3 個工作日未填（跨週末、含一天請假）另外標註", async () => {
     // 林小華：12/02（三）未填、12/03（四）請假、12/04（五）未填、週末、12/07（一）未填 → 截至 12/07 連續 3 個工作日
     at("2026-12-01T10:00");

@@ -6,7 +6,7 @@ import { C, col, data } from "@/lib/db";
 import { UserStatus } from "@/lib/enums";
 import type { SessionDoc } from "@/lib/models";
 import { generateToken, hashToken } from "@/lib/auth/token";
-import { effectiveRoles, type Role } from "@/lib/auth/roles";
+import type { Role } from "@/lib/auth/roles";
 import { viewAsError } from "@/lib/auth/view-as";
 import { getUser } from "@/lib/users";
 import { now } from "@/lib/time";
@@ -19,7 +19,6 @@ export type CurrentUser = {
   id: number;
   name: string;
   email: string;
-  /** 實際擁有的權限（經營者已含主管與系統管理員，見 effectiveRoles） */
   roles: Role[];
   /** 管理員正在以這個身份檢視時才有（AC-2.7）：實際登入的管理員。檢視期間不能修改資料。 */
   viewAs?: { adminId: number; adminName: string };
@@ -57,7 +56,7 @@ async function loadSession(): Promise<LoadedSession | null> {
   const user = await getUser(session.userId);
   if (!user || user.status !== UserStatus.active) return null;
 
-  return { tokenHash, session, user: { id: user.id, name: user.name, email: user.email, roles: effectiveRoles(user.roles) } };
+  return { tokenHash, session, user: { id: user.id, name: user.name, email: user.email, roles: user.roles } };
 }
 
 /**
@@ -78,7 +77,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
         id: target.id,
         name: target.name,
         email: target.email,
-        roles: effectiveRoles(target.roles),
+        roles: target.roles,
         viewAs: { adminId: user.id, adminName: user.name },
       };
     }

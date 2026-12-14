@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { requireRole } from "@/lib/auth/guard";
 import { Role } from "@/lib/auth/roles";
-import { listOwners } from "@/lib/users";
 
 export const metadata: Metadata = {
   title: "系統管理｜每日工作成果填報系統",
@@ -20,19 +19,9 @@ const ITEMS = [
 
 async function AdminMenu() {
   await requireRole(Role.admin);
-  const hasOwner = (await listOwners()).length > 0;
   return (
     <>
       <h1 className="text-2xl font-semibold">系統管理</h1>
-      {!hasOwner && (
-        <p className="mt-4 rounded-md bg-amber-50 p-3 text-amber-900 dark:bg-amber-950 dark:text-amber-100" data-testid="no-owner">
-          還沒有指定經營者（最高權限者）。請到
-          <Link href="/admin/users" className="mx-1 underline">
-            人員管理
-          </Link>
-          編輯一位人員，勾選「經營者」。
-        </p>
-      )}
       <ul className="mt-6 grid gap-4 sm:grid-cols-2">
         {ITEMS.map((item) => (
           <li key={item.href}>

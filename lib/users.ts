@@ -125,26 +125,6 @@ export async function userNames(): Promise<Map<number, string>> {
 
 // ───── 新增與修改 ─────
 
-// ───── 經營者（AC-2.9） ─────
-
-/** 目前的經營者（正常只有一位；經營者不能停用，所以一定是啟用中）。 */
-export async function listOwners(): Promise<UserDoc[]> {
-  return rows<UserDoc>(await col(C.users).where("roles", "array-contains", Role.owner).get());
-}
-
-const ownerNames = (owners: readonly UserDoc[]) => owners.map((owner) => owner.name).join("、");
-
-const OWNER_ONLY_EDIT = "只有經營者本人可以修改經營者的資料";
-const OWNER_ONLY_TRANSFER = "只有經營者可以把經營者移轉給其他人";
-const OWNER_REQUIRED = "系統需要一位經營者，不能直接移除。要換人時，請到接任者的資料勾選「經營者」，權限會移轉過去。";
-const OWNER_NO_DISABLE = "經營者不能停用。請先到接任者的資料勾選「經營者」，把經營者移轉出去。";
-
-/** 經營者移轉後，原經營者保留其他角色；沒有其他角色時改為主管與系統管理員（維持原本能用的功能）。 */
-function rolesAfterTransfer(roles: readonly Role[]): Role[] {
-  const rest = orderedRoles(roles).filter((role) => role !== Role.owner);
-  return rest.length > 0 ? rest : [Role.manager, Role.admin];
-}
-
 /** 新增人員（AC-2.1、AC-2.3）。 */
 export async function createUser(input: UserInput, actorId: number | null): Promise<UserResult> {
   const errors = validateUserInput(input);
@@ -153,16 +133,6 @@ export async function createUser(input: UserInput, actorId: number | null): Prom
   return db().runTransaction(async (tx) => {
     if ((await tx.get(emailRef(input.email))).exists) {
       return { ok: false as const, errors: { email: DUPLICATE_EMAIL } };
-    }
-    if (input.roles.includes(Role.owner)) {
-      // 還沒有經營者時才能直接新增一位；已經有的話要用「移轉」（編輯既有人員）
-      const owners = rows<UserDoc>(await tx.get(col(C.users).where("roles", "array-contains", Role.owner)));
-      if (owners.length > 0) {
-        return {
-          ok: false as const,
-          errors: { roles: `已有經營者（${ownerNames(owners)}）。請先新增這位人員，再由經營者到他的資料勾選「經營者」移轉。` },
-        };
-      }
     }
     const [id] = await allocateIds(tx, [C.users]);
     const current = now();
@@ -208,18 +178,6 @@ export async function updateUser(userId: number, input: UserInput, actorId: numb
   const user = await getUser(userId);
   if (!user) return { ok: false, errors: {}, message: "找不到這位人員" };
 
-  // 經營者（AC-2.9）：只有經營者本人能改自己的資料、能把經營者移轉給別人；還沒有經營者時，管理員可以指定第一位
-  const owners = await listOwners();
-  const actorIsOwner = actorId === null || owners.some((owner) => owner.id === actorId);
-  const wasOwner = user.roles.includes(Role.owner);
-  const becomesOwner = !wasOwner && input.roles.includes(Role.owner);
-  if (wasOwner && !actorIsOwner) return { ok: false, errors: {}, message: OWNER_ONLY_EDIT };
-  if (wasOwner && !input.roles.includes(Role.owner)) return { ok: false, errors: { roles: OWNER_REQUIRED } };
-  if (becomesOwner) {
-    if (owners.length > 0 && !actorIsOwner) return { ok: false, errors: { roles: OWNER_ONLY_TRANSFER } };
-    if (user.status !== UserStatus.active) return { ok: false, errors: { roles: "停用中的人員不能擔任經營者" } };
-  }
-
   const removingAdmin = user.roles.includes(Role.admin) && !input.roles.includes(Role.admin);
   if (removingAdmin && user.status === UserStatus.active && (await countOtherActiveAdmins(userId)) === 0) {
     return { ok: false, errors: { roles: LAST_ADMIN_MESSAGE } };
@@ -232,23 +190,6 @@ export async function updateUser(userId: number, input: UserInput, actorId: numb
     const emailChanged = input.email !== user.email;
     if (emailChanged && (await tx.get(emailRef(input.email))).exists) {
       return { ok: false as const, errors: { email: DUPLICATE_EMAIL } };
-    }
-    // 移轉：全系統只有一位經營者，原經營者在同一個交易中卸下
-    const previousOwners = becomesOwner
-      ? rows<UserDoc>(await tx.get(col(C.users).where("roles", "array-contains", Role.owner))).filter((owner) => owner.id !== userId)
-      : [];
-    for (const owner of previousOwners) {
-      const roles = rolesAfterTransfer(owner.roles);
-      tx.update(userRef(owner.id), { roles, updatedAt: now() });
-      writeAudit(tx, {
-        actorId,
-        entity: "user",
-        entityId: owner.id,
-        targetLabel: userLabel(owner),
-        action: "update",
-        before: { roles: orderedRoles(owner.roles) },
-        after: { roles },
-      });
     }
     if (emailChanged) {
       tx.delete(emailRef(user.email));
@@ -288,7 +229,6 @@ export async function setUserStatus(
   if (user.status === status) return { ok: true };
 
   const disabling = status === UserStatus.disabled;
-  if (disabling && user.roles.includes(Role.owner)) return { ok: false, message: OWNER_NO_DISABLE };
   if (disabling && user.roles.includes(Role.admin) && (await countOtherActiveAdmins(userId)) === 0) {
     return { ok: false, message: LAST_ADMIN_MESSAGE };
   }
